@@ -1,6 +1,8 @@
 <div align="center">
-  <img src="assets/nexroll-logo-white.png#gh-dark-mode-only" alt="NeXroll" width="380" />
-  <img src="assets/nexroll-logo-black.png#gh-light-mode-only" alt="NeXroll" width="380" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/nexroll-header-dark.gif" />
+    <img src="assets/nexroll-header-light.gif" alt="NeXroll" width="728" />
+  </picture>
   <p>Make the start of the movie part of the experience.</p>
   <p>
     <a href="https://github.com/JFLXCLOUD/NeXroll/releases">Downloads</a> ·
