@@ -1,6 +1,6 @@
 ﻿# Changelog
 
-## [2.5.3] - 11-29-2026
+## [2.5.3] - 11-30-2026
 
 > One NeX-Up fix: returning TV shows get the new season's trailer instead of an earlier one, and a trailer you download again really is the new video.
 
