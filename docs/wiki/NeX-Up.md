@@ -131,6 +131,18 @@ Switching between **Movies** and **TV shows** changes which service is queried.
 
 A trailer that couldn't be downloaded (or was longer than **Max Trailer Duration**) is tried again at the next sync. TV trailers used to stay skipped after one failed try, until you pressed **Download** on the Upcoming page.
 
+### Trailers for a new season
+
+A returning show only gets a trailer for the season that is premiering, never one from an earlier season. Both the TV **Sync** button and **Download** on the Upcoming page look in this order:
+
+1. TMDB's trailer for that season (TMDB needs your own API key; see NeX-Up Settings).
+2. A TMDB trailer for the show that names the season ("Season 5", "S05", "Stranger Things 5"), or one that came out after the previous season's last episode aired.
+3. A YouTube trailer posted by the show's network or the show's own channel, whose title names the show and the season. Reactions, recaps, fan-made and concept trailers, dubbed versions and spinoffs are skipped. A "Final Season" trailer without a number counts once the previous season has ended.
+
+TMDB's videos get the same checks: behind-the-scenes videos and recaps are skipped, and a promo made after the premiere ("Weeks Ahead", "Mid Season") or a red band cut is only used when nothing else is out.
+
+If there is no such trailer yet, nothing is downloaded. A season's trailer usually comes out a few weeks before the premiere, and the next sync looks again. On the Upcoming page, **Download** then opens the trailer picker, so you can choose one yourself. New shows (season 1) get the show's trailer, as before. Returning shows used to get the show's first trailer, which was usually an earlier season's.
+
 ### View Upcoming Content
 
 After syncing:
@@ -652,6 +664,8 @@ Release and premiere dates are checked again on every sync. When a movie or prem
 If a trailer's file is deleted outside NeXroll, the next sync removes its entry and downloads it again. A trailer whose folder can't be reached (an unplugged drive or a share that is down) is left alone.
 
 A removed trailer leaves the list straight away and is never picked again, and its entry in the trailer category goes with it. If Plex's preroll list still has the file, the file itself stays on disk until NeXroll has given Plex a new list (after any movie that is in its prerolls), so Plex never reaches for a trailer that is gone. This applies to every removal: the movie arriving, retention, the Sonarr side, Library Trailers rotation and the Delete button.
+
+A trailer downloaded again while its old file is still on disk, such as a replacement right after **Delete**, is saved under a new file name (for example `..._2_trailer.mp4`), so you get the new video. It used to come back as the old one. The old file goes as described above.
 
 ### Download behaviour
 
