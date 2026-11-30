@@ -13,6 +13,10 @@
 
 [![Discord](https://img.shields.io/discord/1439077075117150313?label=Discord&logo=discord&logoColor=white)](https://discord.gg/nexroll)
 
+## What's New in v2.5.3
+
+- **Returning TV shows get the new season's trailer,** not one from an earlier season, and a trailer downloaded again after **Delete** is really the new video. Until the new season's trailer is out, nothing is downloaded. See [Trailers for a new season](NeX-Up#trailers-for-a-new-season).
+
 ## What's New in v2.5.2
 
 - **The Docker image runs Python 3.14,** the same version as the Windows installer, and the weekly image refresh now rebuilds it from scratch, so each week brings the newest Debian security updates and yt-dlp. Images are tested before they are published. See [Docker](Docker).
