@@ -1,5 +1,22 @@
 ﻿# Changelog
 
+## [2.5.3] - 11-29-2026
+
+> One NeX-Up fix: returning TV shows get the new season's trailer instead of an earlier one, and a trailer you download again really is the new video.
+
+### Upgrading
+
+- **Windows: Settings > System > Install Update** installs 2.5.3, or run the installer over your existing install.
+- **No plugin update is needed.** No settings or database changes.
+
+### Changed
+
+- **The Windows installer includes yt-dlp 2026.11.23** (2.5.2 had 2026.10.26).
+
+### Fixed
+
+- [#53](https://github.com/JFLXCLOUD/NeXroll/issues/53): Returning TV shows got an earlier season's trailer, and a trailer downloaded again after Delete could come back as the old video. NeX-Up now downloads only the new season's own trailer (none until it is out) and saves a re-download under a new name.
+
 ## [2.5.2] - 11-23-2026
 
 > A security and upkeep update: the Docker image moves to Python 3.14 and its weekly refresh really rebuilds it, the YouTube PO-token provider gets its security fixes, and NeX-Up tells age-restricted trailers apart from YouTube's bot block.
