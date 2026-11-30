@@ -680,7 +680,7 @@ def search_youtube_trailers(query: str, limit: int = 3, search_pool: int = 10) -
     """Search YouTube for trailer candidates (used when the Radarr/TMDB-provided
     trailer is unavailable). Returns up to `limit` lightweight dicts the UI can
     show for preview + user-chosen download:
-        {id, title, channel, duration, url, thumbnail, view_count}
+        {id, title, channel, duration, url, thumbnail, view_count, uploaded}
 
     Uses a flat search (metadata only, no per-video extraction or download), so
     it's fast and needs no PO token. Results are ranked toward genuine trailers
@@ -696,6 +696,9 @@ def search_youtube_trailers(query: str, limit: int = 3, search_pool: int = 10) -
     opts = {
         'quiet': True, 'no_warnings': True, 'extract_flat': True,
         'skip_download': True, 'noplaylist': True, 'socket_timeout': 30,
+        # "5 months ago" as a time ('uploaded'): season_trailers dates a
+        # "Final Season" trailer by it. Read from the results, no extra request.
+        'extractor_args': {'youtubetab': {'approximate_date': ['']}},
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -737,6 +740,7 @@ def search_youtube_trailers(query: str, limit: int = 3, search_pool: int = 10) -
             'url': f'https://www.youtube.com/watch?v={vid}',
             'thumbnail': f'https://i.ytimg.com/vi/{vid}/hqdefault.jpg',
             'view_count': e.get('view_count'),
+            'uploaded': e.get('timestamp'),  # approximate, Unix time or None
         }))
 
     scored.sort(key=lambda t: (-t[0], t[1]))  # score desc, then search order
@@ -817,6 +821,39 @@ def _format_duration(seconds) -> str:
     """151 -> '2:31', for messages that quote a trailer length."""
     seconds = int(round(float(seconds or 0)))
     return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+# Containers a trailer file can end up in (yt-dlp merges to mp4; Apple is mov).
+_TRAILER_SUFFIXES = ('.mp4', '.mkv', '.webm', '.mov', '.m4v')
+
+
+def free_trailer_stem(folder, stem: str, suffixes=()) -> str:
+    """``stem``, or ``stem`` numbered (Title_123_2_trailer) when a trailer
+    file (or one ending in any of ``suffixes``) already has that name.
+
+    yt-dlp keeps a file that is already there and reports it as downloaded,
+    so a trailer downloaded again under the same name came back as the old
+    video (issue #53): a replacement after Delete, while Plex's preroll list
+    still held the old file (backend/retired_files.py keeps it until then).
+    The old file is left alone, so a failed download can't lose it and Plex
+    can still play it; it is deleted once nothing needs it. The number goes
+    before ``_trailer`` so the name keeps the ``_<id>_trailer`` ending that
+    community_match uses to tell NeXroll's own files apart.
+    """
+    folder = Path(folder)
+    endings = tuple(dict.fromkeys(_TRAILER_SUFFIXES + tuple(s.lower() for s in suffixes if s)))
+
+    def taken(name):
+        return any((folder / f"{name}{suffix}").exists() for suffix in endings)
+
+    if not taken(stem):
+        return stem
+    base = stem[:-len('_trailer')] if stem.endswith('_trailer') else stem
+    for number in range(2, 1000):
+        candidate = f"{base}_{number}_trailer"
+        if not taken(candidate):
+            return candidate
+    return stem
 
 
 class TrailerDownloader:
@@ -1029,18 +1066,25 @@ class TrailerDownloader:
             if tvdb_id:
                 # TV show - use tv subdirectory
                 output_dir = self.tv_path
-                output_template = str(output_dir / f"{safe_title}_tvdb{tvdb_id}_trailer.%(ext)s")
+                stem = f"{safe_title}_tvdb{tvdb_id}_trailer"
                 logger.info(f"Finding trailer for TV show: {title} (TVDB ID: {tvdb_id}) -> tv/")
             elif tmdb_id:
                 # Movie - use movies subdirectory
                 output_dir = self.movies_path
-                output_template = str(output_dir / f"{safe_title}_{tmdb_id}_trailer.%(ext)s")
+                stem = f"{safe_title}_{tmdb_id}_trailer"
                 logger.info(f"Finding trailer sources for movie: {title} (TMDB ID: {tmdb_id}) -> movies/")
             else:
                 # Unknown type - use base storage path
                 output_dir = self.base_storage_path
-                output_template = str(output_dir / f"{safe_title}_trailer.%(ext)s")
+                stem = f"{safe_title}_trailer"
                 logger.info(f"Finding trailer for: {title} -> base path")
+            # A file already at that name (a removed trailer Plex's list still
+            # holds) would be handed back by yt-dlp as this download.
+            free_stem = free_trailer_stem(output_dir, stem)
+            if free_stem != stem:
+                logger.info(f"{stem} is already on disk; this download is saved as {free_stem}")
+                stem = free_stem
+            output_template = str(output_dir / f"{stem}.%(ext)s")
             
             # Build trailer sources list with proper priority
             trailer_sources = []
@@ -1146,7 +1190,7 @@ class TrailerDownloader:
                 # Different strategies based on source
                 if source_type == 'apple':
                     # Apple Trailers - direct download without yt-dlp (no bot detection!)
-                    output_path = output_dir / f"{safe_title}_{tmdb_id}_trailer.mov"
+                    output_path = output_dir / f"{stem}.mov"
                     result = await self._download_direct_url(source_url, output_path, title)
                     if result:
                         logger.info(f"Successfully downloaded from Apple Trailers: {title}")
@@ -1411,11 +1455,6 @@ class TrailerDownloader:
         output_dir: Path = None
     ) -> Optional[Dict[str, Any]]:
         """Execute yt-dlp using the Python module directly (works in bundled builds)"""
-        safe_title = self.sanitize_filename(title)
-        
-        # Use provided output_dir or fall back to base storage path
-        search_dir = output_dir if output_dir else self.base_storage_path
-        
         # Use yt_dlp Python module directly instead of CLI
         # This works in PyInstaller bundled builds where CLI may not be in PATH
         try:
@@ -1509,18 +1548,13 @@ class TrailerDownloader:
                 if not filepath:
                     filepath = info.get('_filename') or info.get('filename')
                 
-                # Find the file if we don't have filepath
+                # Find the file if we don't have filepath. Only the file this
+                # download was told to write: a name rebuilt from the title
+                # found an older trailer's file (one kept while Plex's list
+                # held it) and reported it as this download (issue #53).
                 if not filepath or not os.path.exists(filepath):
-                    # Try different filename patterns
                     for ext in ['mp4', 'mkv', 'webm']:
-                        # Try with tmdb_id pattern (movies)
-                        if tmdb_id:
-                            potential_path = search_dir / f"{safe_title}_{tmdb_id}_trailer.{ext}"
-                            if potential_path.exists():
-                                filepath = str(potential_path)
-                                break
-                        # Try without ID pattern
-                        potential_path = search_dir / f"{safe_title}_trailer.{ext}"
+                        potential_path = Path(output_template.replace('%(ext)s', ext))
                         if potential_path.exists():
                             filepath = str(potential_path)
                             break

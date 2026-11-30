@@ -291,6 +291,10 @@ class FakeTVTrailers:
     async def get_tv_trailers(self, tvdb_id=None, imdb_id=None):
         return [{"url": f"https://www.youtube.com/watch?v=tv{tvdb_id}"}]
 
+    async def get_season_trailers(self, tmdb_id=None, season_number=1, tvdb_id=None, imdb_id=None):
+        # What the Sync button asks for since issue #53 (backend/season_trailers.py).
+        return [dict(t, season_specific=False) for t in await self.get_tv_trailers(tvdb_id, imdb_id)]
+
 
 def test_tv_sync_counts_stored_trailers_toward_the_limit(db):
     S.SERVERS[S.HD] = {"series": [S.series(i, i * 100, f"Show {i}", {1: (0, 8)}) for i in range(1, 6)],

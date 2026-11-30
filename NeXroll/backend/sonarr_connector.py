@@ -518,6 +518,8 @@ class TVTrailerFetcher:
                             site = video.get('site', '').lower()
                             key = video.get('key', '')
                             
+                            # published_at dates a show trailer that names no
+                            # season (backend/season_trailers.py, issue #53).
                             if site == 'youtube' and key:
                                 trailers.append({
                                     'source': 'youtube',
@@ -526,7 +528,8 @@ class TVTrailerFetcher:
                                     'name': video.get('name', 'Trailer'),
                                     'official': video.get('official', False),
                                     'size': video.get('size', 1080),
-                                    'type': video_type
+                                    'type': video_type,
+                                    'published_at': video.get('published_at')
                                 })
                             elif site == 'vimeo' and key:
                                 trailers.append({
@@ -536,7 +539,8 @@ class TVTrailerFetcher:
                                     'name': video.get('name', 'Trailer'),
                                     'official': video.get('official', False),
                                     'size': video.get('size', 1080),
-                                    'type': video_type
+                                    'type': video_type,
+                                    'published_at': video.get('published_at')
                                 })
                     
             except Exception as e:
@@ -606,6 +610,7 @@ class TVTrailerFetcher:
                                         'official': video.get('official', False),
                                         'size': video.get('size', 1080),
                                         'type': video_type,
+                                        'published_at': video.get('published_at'),
                                         'season_specific': True
                                     })
                     

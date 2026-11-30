@@ -21112,6 +21112,7 @@ async def download_tv_trailer(
     
     from backend.sonarr_connector import TVTrailerFetcher
     from backend.radarr_connector import TrailerDownloader
+    from backend import season_trailers
 
     # Get show info from the Sonarrs (one entry per show)
     library = await sonarr_servers.fetch_library(db, setting)
@@ -21134,48 +21135,21 @@ async def download_tv_trailer(
     if not trailer_url:
         fetcher = TVTrailerFetcher(tmdb_api_key=tmdb_api_key)
         _file_log(f"Sonarr: Searching for trailers for '{show_info.get('title')}' S{season_number}")
-        trailers = await fetcher.get_season_trailers(
-            tmdb_id=None,
+        # A later season gets its own trailer or none (issue #53). This used to
+        # take the top YouTube result whatever season it named, or else the
+        # show's trailers, which are mostly earlier seasons'.
+        trailers = await season_trailers.find(
+            fetcher, show_info.get('title', ''), season_number,
+            network=show_info.get('network'),
             tvdb_id=show_info.get('tvdbId'),
             imdb_id=show_info.get('imdbId'),
-            season_number=season_number
-        ) if show_info.get('tvdbId') or show_info.get('imdbId') else []
-
-        # For an upcoming season (>1), TMDB usually only has the show's original
-        # (season-1) trailer — flagged season_specific=False. Prefer a
-        # season-specific YouTube result in that case, so e.g. "The Bear" S5
-        # downloads the S5 trailer instead of the S1 one.
-        if season_number and season_number > 1 and (not trailers or not trailers[0].get('season_specific')):
-            try:
-                from backend.radarr_connector import search_youtube_trailers
-                _title = show_info.get('title', '') or ''
-                _year = show_info.get('year')
-                yq = " ".join(p for p in [_title, str(_year) if _year else "",
-                                          f"season {season_number}", "official trailer"] if p).strip()
-                _file_log(f"Sonarr: Season-aware YouTube search: {yq}")
-                yt = await asyncio.get_running_loop().run_in_executor(None, search_youtube_trailers, yq, 1)
-                if yt and yt[0].get('url'):
-                    trailers = [{
-                        'source': 'youtube',
-                        'url': yt[0]['url'],
-                        'name': yt[0].get('title') or f"Season {season_number} Trailer",
-                        'season_specific': True,
-                    }]
-                    _file_log(f"Sonarr: Season-aware YouTube match: {yt[0]['url']}")
-            except Exception as e:
-                _file_log(f"Sonarr: Season-aware YouTube search failed: {e}")
-
-        # If still nothing, try show-level trailers (last resort)
-        if not trailers:
-            _file_log(f"Sonarr: No season-specific trailers found, trying show-level trailers")
-            trailers = await fetcher.get_tv_trailers(
-                tvdb_id=show_info.get('tvdbId'),
-                imdb_id=show_info.get('imdbId')
-            )
+            previous_aired=season_trailers.previous_season_aired(show_info, season_number),
+            log=lambda message: _file_log(f"Sonarr: {message}"))
 
         if not trailers:
-            _file_log(f"Sonarr: No trailers found for '{show_info.get('title')}'")
-            raise HTTPException(status_code=404, detail="No trailer found for this show")
+            _file_log(f"Sonarr: No trailers found for '{show_info.get('title')}' S{season_number}")
+            # The Upcoming page opens the trailer picker with this as the reason.
+            raise HTTPException(status_code=404, detail=season_trailers.none_found_message(season_number))
 
         _file_log(f"Sonarr: Found {len(trailers)} trailer(s) for '{show_info.get('title')}'")
         # Use first available trailer
@@ -21697,6 +21671,7 @@ async def sync_sonarr_trailers(db: Session = Depends(get_db)):
     
     from backend.sonarr_connector import SonarrConnector, TVTrailerFetcher
     from backend.radarr_connector import TrailerDownloader
+    from backend import season_trailers
 
     days_ahead = getattr(setting, 'nexup_days_ahead', 90) or 90
     max_trailers = trailer_upkeep.max_trailers(setting)
@@ -21834,6 +21809,7 @@ async def sync_sonarr_trailers(db: Session = Depends(get_db)):
     
     downloads_completed = 0
     skipped_no_trailer = 0
+    skipped_new_season = 0  # of those, returning shows without their new season's trailer yet
     skipped_already_exists = 0
     processed_count = 0
     
@@ -21892,13 +21868,21 @@ async def sync_sonarr_trailers(db: Session = Depends(get_db)):
             _nexup_sync_progress["status"] = f"Looking for trailer: '{show['title']}' S{show['season_number']}..."
             _nexup_sync_progress["current_item"] = f"{show['title']} S{show['season_number']}"
 
-            trailers = await fetcher.get_tv_trailers(
+            # The premiering season's own trailer, never an earlier season's
+            # (issue #53): this used to take the show's first trailer, which for
+            # a returning show is usually an earlier season's.
+            trailers = await season_trailers.find(
+                fetcher, show['title'], show['season_number'],
+                network=show.get('network'),
                 tvdb_id=show.get('tvdb_id'),
-                imdb_id=show.get('imdb_id')
-            )
+                imdb_id=show.get('imdb_id'),
+                previous_aired=season_trailers.previous_season_aired(library.find(show['sonarr_id']), show['season_number']),
+                log=lambda message: _file_log(f"Sonarr Sync: {message}"))
 
             if not trailers:
                 skipped_no_trailer += 1
+                if (show.get('season_number') or 1) > 1:
+                    skipped_new_season += 1
                 _nexup_sync_progress["status"] = f"No trailer found for '{show['title']}' S{show['season_number']}"
                 _file_log(f"Sonarr Sync: No trailer found for '{show['title']}' S{show.get('season_number', '?')} (TVDB: {show.get('tvdb_id')}, IMDB: {show.get('imdb_id')})")
                 continue
@@ -22005,6 +21989,7 @@ async def sync_sonarr_trailers(db: Session = Depends(get_db)):
     
     # Add skip counts to results
     results["skipped_no_trailer"] = skipped_no_trailer
+    results["skipped_no_season_trailer"] = skipped_new_season
     results["skipped_already_exists"] = skipped_already_exists
     
     # Update last Sonarr sync time
@@ -22021,8 +22006,14 @@ async def sync_sonarr_trailers(db: Session = Depends(get_db)):
              source='sync_sonarr_trailers', details={'downloaded': results['downloaded'], 'expired': results['expired'], 'errors': len(results['errors'])}, db=db)
     
     # Add help message if no downloads and many skipped
-    if results['downloaded'] == 0 and skipped_no_trailer > 0:
-        results["help"] = f"No trailers were found for {skipped_no_trailer} shows. This usually happens because TMDB doesn't have trailers for these shows yet. Try adding a TMDB API key in settings for better results."
+    help_lines = []
+    if skipped_new_season:
+        shows = "show has" if skipped_new_season == 1 else "shows have"
+        help_lines.append(f"{skipped_new_season} returning {shows} no trailer for the new season yet. NeX-Up waits for that season's own trailer instead of using one from an earlier season, and the next sync checks again.")
+    if results['downloaded'] == 0 and skipped_no_trailer > skipped_new_season:
+        help_lines.append(f"No trailers were found for {skipped_no_trailer - skipped_new_season} shows. This usually happens because TMDB doesn't have trailers for these shows yet. Try adding a TMDB API key in settings for better results.")
+    if help_lines:
+        results["help"] = "\n\n".join(help_lines)
     
     _add_synced_trailers_to_categories(db)
 
@@ -23728,9 +23719,12 @@ async def add_manual_trailer(
         
         # Sanitize filename
         safe_title = ''.join(c for c in title if c.isalnum() or c in ' -_').strip().replace(' ', '_')[:100]
-        dest_filename = f"{safe_title}_{tmdb_id}_trailer{source.suffix}"
-        dest = movies_dir / dest_filename
-        
+        # Never over a file already there: a replaced trailer's old file stays
+        # while Plex's preroll list holds it (issue #53).
+        from backend.radarr_connector import free_trailer_stem
+        stem = free_trailer_stem(movies_dir, f"{safe_title}_{tmdb_id}_trailer", (source.suffix,))
+        dest = movies_dir / f"{stem}{source.suffix}"
+
         shutil.copy2(source, dest)
         final_path = str(dest)
         file_size_mb = dest.stat().st_size / (1024 * 1024)
