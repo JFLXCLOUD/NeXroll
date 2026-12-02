@@ -1,4 +1,6 @@
 from backend.sequence_conditions import normalize_server, sequence_block_to_play
+import contextlib
+import contextvars
 import datetime
 import json
 import random
@@ -22,7 +24,7 @@ from backend.jellyfin_connector import JellyfinConnector
 from backend.database import SessionLocal
 from backend.shuffle_bag import shuffle_bag_sample
 from backend.yearly_schedules import in_yearly_window
-from backend.schedule_recurrence import parse_recurrence, recurrence_error, WEEKDAYS
+from backend.schedule_recurrence import parse_recurrence, recurrence_error, nth_weekday_matches, WEEKDAYS
 from backend.library_trailers import eligible_library_trailers
 from backend.trailer_filters import (filter_trailer_ratings, genre_json, genre_keys, genre_rotation_key,
                                      has_trailer_policy, match_playing_genre)
@@ -214,10 +216,24 @@ def _scheduler_log(msg: str, level: str = "INFO", event: bool = False):
 # Verbose lines are asked for many times a minute; read the setting at most
 # every few seconds instead of on every line.
 _verbose_cache = {"enabled": False, "checked": None}
+# Set by quiet_verbose() for a request thread that evaluates schedules many
+# times (the Timing step's run preview); other threads keep logging.
+_verbose_quiet = contextvars.ContextVar("nexroll_scheduler_verbose_quiet", default=False)
+
+
+@contextlib.contextmanager
+def quiet_verbose():
+    token = _verbose_quiet.set(True)
+    try:
+        yield
+    finally:
+        _verbose_quiet.reset(token)
 
 
 def _scheduler_verbose(msg: str):
     """Log verbose scheduler messages (only if verbose logging enabled)"""
+    if _verbose_quiet.get():
+        return
     try:
         now = time.monotonic()
         if _verbose_cache["checked"] is None or now - _verbose_cache["checked"] >= 5:
@@ -3531,7 +3547,7 @@ class Scheduler:
         Determine whether a schedule should be considered active at 'now'.
         
         Type-specific behavior:
-        - daily/weekly/monthly: Date window + recurrence_pattern (weekDays/monthDays/timeRange)
+        - daily/weekly/monthly: Date window + recurrence_pattern (weekDays/nthWeekdays/months/monthDays/timeRange)
         - yearly: Matches month/day from start_date each year (ignores year). Supports dynamic
           holiday lookup via holiday_name/holiday_country fields.
         - holiday: Uses holiday_name/holiday_country for dynamic date lookup via Holiday API,
@@ -3664,6 +3680,10 @@ class Scheduler:
                 return False
         
         if pattern.get("weekDays") and WEEKDAYS[recurrence_now.weekday()] not in pattern["weekDays"]:
+            return False
+        # "The 2nd Sunday", "the last Monday": the overnight anchor day counts,
+        # so a 22:00-02:00 window on the 2nd Saturday also runs into Sunday.
+        if pattern.get("nthWeekdays") and not nth_weekday_matches(recurrence_now, pattern["nthWeekdays"]):
             return False
         if pattern.get("months") and recurrence_now.month not in pattern["months"]:
             return False

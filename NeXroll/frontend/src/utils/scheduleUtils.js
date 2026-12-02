@@ -301,6 +301,81 @@ export const evaluateScheduleTimeSegments = (schedules = []) => {
   return evaluateScheduleOccurrenceSegments(occurrences);
 };
 
+/**
+ * nthWeekdays: which occurrence of the chosen weekdays within the month.
+ * 1-5 count from the start of the month and -1 is the last one, as in the
+ * backend's nth_weekday_matches. The 2nd Sunday always falls on day 8-14.
+ */
+export const NTH_WEEKDAY_OPTIONS = [[1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'], [5, '5th'], [-1, 'Last']];
+
+export const matchesNthWeekday = (date, positions = []) => {
+  const list = positions.map(Number);
+  if (list.includes(Math.floor((date.getDate() - 1) / 7) + 1)) return true;
+  const monthLength = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return list.includes(-1) && date.getDate() + 7 > monthLength;
+};
+
+const WEEKDAY_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+
+const joinWords = (words) => (words.length < 2 ? words.join('')
+  : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+/**
+ * "the 2nd Sunday of May", "the 1st and 3rd Friday of every month".
+ * `short` gives list-row text: "2nd Sun of May".
+ */
+export const describeNthWeekdays = ({ nthWeekdays = [], weekDays = [], months = [] } = {}, { short = false } = {}) => {
+  const positions = NTH_WEEKDAY_OPTIONS.filter(([value]) => nthWeekdays.map(Number).includes(value))
+    .map(([, label]) => (short ? label : label.toLowerCase()));
+  const days = WEEKDAY_ORDER.filter(day => weekDays.map(value => String(value).toLowerCase()).includes(day))
+    .map(day => (short ? day.charAt(0).toUpperCase() + day.slice(1, 3) : day.charAt(0).toUpperCase() + day.slice(1)));
+  if (!positions.length || !days.length) return '';
+  const monthList = [...new Set(months.map(Number))].filter(m => m >= 1 && m <= 12).sort((a, b) => a - b);
+  const monthText = !monthList.length || monthList.length === 12
+    ? (short ? '' : ' of every month')
+    : ` of ${joinWords(monthList.map(m => (short ? MONTH_NAMES[m - 1].slice(0, 3) : MONTH_NAMES[m - 1])))}`;
+  const text = `${joinWords(positions)} ${joinWords(days)}${monthText}`;
+  return short ? text : `the ${text}`;
+};
+
+// The preview's times are NeXroll's wall clock ("2027-05-09T17:00"), shown
+// as they are whatever the browser's own zone.
+const parseWallClock = (text) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(text || '');
+  return match ? new Date(+match[1], +match[2] - 1, +match[3], +match[4], +match[5]) : null;
+};
+const runDay = (date, withYear = true) => date.toLocaleDateString([], {
+  weekday: 'short', month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {})
+});
+const runTime = date => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/**
+ * One window from POST /schedules/preview in plain words: "Sun, May 9, 2027,
+ * all day", "Sat, Dec 12, 2026, 6:00 PM to 11:00 PM", "Now through Fri, Dec
+ * 25, 2026". End times are the last minute that plays (23:59 = the whole day).
+ */
+export const formatRunWindow = ({ start, end, running = false } = {}) => {
+  const from = parseWallClock(start);
+  if (!from) return '';
+  const to = parseWallClock(end);
+  const fromMidnight = from.getHours() === 0 && from.getMinutes() === 0;
+  const startText = withYear => `${runDay(from, withYear)}${fromMidnight ? '' : `, ${runTime(from)}`}`;
+  if (!to) return running ? 'Now, with no end date' : `From ${startText(true)}, with no end date`;
+  const wholeLastDay = to.getHours() === 23 && to.getMinutes() === 59;
+  const sameDay = from.toDateString() === to.toDateString();
+  if (running) {
+    if (sameDay) return `Now until ${runTime(to)}`;
+    return wholeLastDay ? `Now through ${runDay(to)}` : `Now until ${runDay(to)}, ${runTime(to)}`;
+  }
+  if (sameDay) return fromMidnight && wholeLastDay ? `${runDay(from)}, all day` : `${runDay(from)}, ${runTime(from)} to ${runTime(to)}`;
+  const sameYear = from.getFullYear() === to.getFullYear();
+  return wholeLastDay
+    ? `${startText(!sameYear)} through ${runDay(to)}`
+    : `${startText(!sameYear)} to ${runDay(to)}, ${runTime(to)}`;
+};
+
 /** Store ordinary yearly schedules year-agnostically while preserving holiday pins. */
 export const normalizeScheduleDateForStorage = (scheduleType, value) => {
   if (scheduleType !== 'yearly' || !value) return value;
@@ -315,13 +390,17 @@ export const buildRecurrencePattern = ({
   timeRange = {},
   weekDays = [],
   selectedMonths = [],
-  monthDays = []
+  monthDays = [],
+  weekdayOfMonth = false,
+  nthWeekdays = []
 }) => {
   const pattern = {};
   const normalizedTimeRange = {
     start: timeRange.start || '',
     end: timeRange.end || ''
   };
+  // Monthly and Yearly can run on "the 2nd Sunday" instead of set days.
+  const byWeekday = weekdayOfMonth && ['monthly', 'yearly'].includes(type);
 
   if (['daily', 'yearly', 'holiday', 'custom'].includes(type) && normalizedTimeRange.start) {
     pattern.timeRange = normalizedTimeRange;
@@ -332,8 +411,13 @@ export const buildRecurrencePattern = ({
   }
   if (type === 'monthly') {
     if (selectedMonths.length > 0) pattern.months = [...selectedMonths];
-    if (monthDays.length > 0) pattern.monthDays = [...monthDays];
+    if (!byWeekday && monthDays.length > 0) pattern.monthDays = [...monthDays];
     if (normalizedTimeRange.start) pattern.timeRange = normalizedTimeRange;
+  }
+  if (type === 'yearly' && byWeekday && selectedMonths.length > 0) pattern.months = [...selectedMonths];
+  if (byWeekday) {
+    pattern.weekDays = [...weekDays];
+    pattern.nthWeekdays = [...nthWeekdays];
   }
 
   return pattern;
@@ -347,11 +431,17 @@ export const getScheduleEditorRecurrence = (schedule) => {
     if (parsed && !Array.isArray(parsed) && typeof parsed === 'object') pattern = parsed;
   } catch (_) { /* The API exposes malformed rows for repair. */ }
   const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  const nthWeekdays = Array.isArray(pattern.nthWeekdays) ? pattern.nthWeekdays.map(Number) : [];
+  const weekdayOfMonth = nthWeekdays.length > 0 && ['monthly', 'yearly'].includes(schedule.type);
   return {
     timeRange: pattern.timeRange && typeof pattern.timeRange === 'object' && !Array.isArray(pattern.timeRange) ? pattern.timeRange : { start: '', end: '' },
     weekDays: Array.isArray(pattern.weekDays) && pattern.weekDays.length ? pattern.weekDays.map(d => String(d).toLowerCase()) : schedule.type === 'weekly' ? days : [],
     selectedMonths: Array.isArray(pattern.months) && pattern.months.length ? pattern.months.map(Number) : schedule.type === 'monthly' ? Array.from({ length: 12 }, (_, i) => i + 1) : [],
-    monthDays: Array.isArray(pattern.monthDays) && pattern.monthDays.length ? pattern.monthDays.map(Number) : schedule.type === 'monthly' ? Array.from({ length: 31 }, (_, i) => i + 1) : []
+    // A weekday-of-the-month Monthly has no day filter; offering every day
+    // back would turn it into "every day" if the user switched modes.
+    monthDays: Array.isArray(pattern.monthDays) && pattern.monthDays.length ? pattern.monthDays.map(Number) : schedule.type === 'monthly' && !weekdayOfMonth ? Array.from({ length: 31 }, (_, i) => i + 1) : [],
+    weekdayOfMonth,
+    nthWeekdays
   };
 };
 
@@ -360,7 +450,13 @@ export const mergeScheduleRecurrence = (type, pattern, existing) => {
   let previous = {};
   try { previous = JSON.parse(existing.recurrence_pattern || '{}'); } catch (_) { return pattern; }
   if (!previous || Array.isArray(previous) || typeof previous !== 'object') return pattern;
-  const controlled = { weekly: ['weekDays'], monthly: ['months', 'monthDays'] }[type] || [];
+  const controlled = { weekly: ['weekDays'], monthly: ['months', 'monthDays', 'nthWeekdays'], yearly: ['nthWeekdays'] }[type] || [];
+  // While the weekday-of-the-month rule is on, or when it is switched off,
+  // the editor owns its weekdays and months. Otherwise rules the editor does
+  // not show (from the API, an import) are kept, as before.
+  if (['monthly', 'yearly'].includes(type) && (pattern.nthWeekdays?.length || previous.nthWeekdays?.length)) {
+    controlled.push('weekDays', 'months', 'monthDays');
+  }
   const preserved = Object.fromEntries(Object.entries(previous).filter(([key]) => key !== 'timeRange' && !controlled.includes(key)));
   return { ...preserved, ...pattern };
 };
@@ -375,13 +471,16 @@ export const getScheduleStorageDates = (form) => {
   };
 };
 
-export const getScheduleTimingProblem = (form, { timeRange = {}, weekDays = [], selectedMonths = [], monthDays = [] } = {}) => {
+export const getScheduleTimingProblem = (form, { timeRange = {}, weekDays = [], selectedMonths = [], monthDays = [], weekdayOfMonth = false, nthWeekdays = [] } = {}) => {
+  const byWeekday = weekdayOfMonth && ['monthly', 'yearly'].includes(form.type) && !(form.holiday_name && form.holiday_country);
   if (!['monthly', 'yearly'].includes(form.type) && !form.start_date) return 'Set a first active date before continuing.';
   if (!['yearly', 'holiday'].includes(form.type) && form.start_date && form.end_date && new Date(form.end_date) < new Date(form.start_date)) return 'Last active date must be after the first active date.';
   if (timeRange.end && !timeRange.start) return 'Set a daily start time or clear the daily end time.';
   if (form.type === 'weekly' && !weekDays.length) return 'Pick at least one day of the week.';
-  if (form.type === 'monthly' && !selectedMonths.length) return 'Pick at least one month.';
-  if (form.type === 'monthly' && !monthDays.length) return 'Pick at least one day of the month.';
+  if ((form.type === 'monthly' || byWeekday) && !selectedMonths.length) return 'Pick at least one month.';
+  if (byWeekday && !nthWeekdays.length) return 'Pick which one: 1st, 2nd, 3rd, 4th, 5th or last.';
+  if (byWeekday && !weekDays.length) return 'Pick at least one day of the week.';
+  if (form.type === 'monthly' && !byWeekday && !monthDays.length) return 'Pick at least one day of the month.';
   if (form.type === 'holiday' && Boolean(form.holiday_name) !== Boolean(form.holiday_country)) return 'Select both holiday and country, or clear both for a fixed-date holiday.';
   return null;
 };
@@ -429,6 +528,7 @@ export const scheduleIntervalsOnDay = (schedule, day) => {
     if (pattern.monthDays?.length && !pattern.monthDays.map(Number).includes(anchor.getDate())) return false;
     const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     if (pattern.weekDays?.length && !pattern.weekDays.map(value => String(value).toLowerCase()).includes(names[anchor.getDay()])) return false;
+    if (pattern.nthWeekdays?.length && !matchesNthWeekday(anchor, pattern.nthWeekdays)) return false;
     return from === null || (from <= to ? minute >= from && minute <= to : minute >= from || minute <= to);
   };
   // Activity can only change at a date boundary or one of these clock times.

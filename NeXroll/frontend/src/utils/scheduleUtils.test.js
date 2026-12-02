@@ -1,6 +1,9 @@
 import {
   buildBlendBothChanges,
   buildRecurrencePattern,
+  describeNthWeekdays,
+  formatRunWindow,
+  matchesNthWeekday,
   getScheduleEditorRecurrence,
   getScheduleStorageDates,
   getScheduleTimingProblem,
@@ -340,5 +343,100 @@ describe('isUpcomingSchedule (dashboard Upcoming list)', () => {
     const base = { is_active: true, type: 'monthly' };
     expect(isUpcomingSchedule({ ...base, next_run: '2026-10-01T08:00:00' }, false, now)).toBe(true);
     expect(isUpcomingSchedule({ ...base, next_run: '2026-09-30T23:00:00' }, false, now)).toBe(false);
+  });
+});
+
+describe('weekday of the month (the 2nd Sunday of May)', () => {
+  test('matches the nth and the last weekday, as the backend does', () => {
+    expect(matchesNthWeekday(new Date(2026, 4, 10), [2])).toBe(true);   // Mother's Day 2026
+    expect(matchesNthWeekday(new Date(2026, 4, 3), [2])).toBe(false);
+    expect(matchesNthWeekday(new Date(2026, 4, 17), [2])).toBe(false);
+    expect(matchesNthWeekday(new Date(2028, 1, 29), [-1])).toBe(true);  // leap February
+    expect(matchesNthWeekday(new Date(2028, 1, 22), [-1])).toBe(false);
+    expect(matchesNthWeekday(new Date(2027, 1, 22), [-1])).toBe(true);  // 28-day February
+    expect(matchesNthWeekday(new Date(2026, 11, 29), ['5'])).toBe(true);
+  });
+
+  test('describes the rule in plain words', () => {
+    expect(describeNthWeekdays({ nthWeekdays: [2], weekDays: ['sunday'], months: [5] })).toBe('the 2nd Sunday of May');
+    expect(describeNthWeekdays({ nthWeekdays: [3, 1], weekDays: ['friday'], months: [] })).toBe('the 1st and 3rd Friday of every month');
+    expect(describeNthWeekdays({ nthWeekdays: [-1], weekDays: ['saturday', 'monday'], months: Array.from({ length: 12 }, (_, i) => i + 1) }))
+      .toBe('the last Monday and Saturday of every month');
+    expect(describeNthWeekdays({ nthWeekdays: [2], weekDays: ['sunday'], months: [5, 3] }, { short: true })).toBe('2nd Sun of Mar and May');
+    expect(describeNthWeekdays({ nthWeekdays: [2], weekDays: ['saturday'] }, { short: true })).toBe('2nd Sat');
+    expect(describeNthWeekdays({ nthWeekdays: [2], weekDays: [] })).toBe('');
+  });
+
+  test('Yearly and Monthly store the rule; other types and modes ignore it', () => {
+    const rule = { weekDays: ['sunday'], selectedMonths: [5], monthDays: [1, 2], nthWeekdays: [2], weekdayOfMonth: true };
+    expect(buildRecurrencePattern({ type: 'yearly', ...rule, timeRange: { start: '17:00', end: '' } }))
+      .toEqual({ timeRange: { start: '17:00', end: '' }, months: [5], weekDays: ['sunday'], nthWeekdays: [2] });
+    expect(buildRecurrencePattern({ type: 'monthly', ...rule }))
+      .toEqual({ months: [5], weekDays: ['sunday'], nthWeekdays: [2] });
+    expect(buildRecurrencePattern({ type: 'monthly', ...rule, weekdayOfMonth: false }))
+      .toEqual({ months: [5], monthDays: [1, 2] });
+    expect(buildRecurrencePattern({ type: 'yearly', ...rule, weekdayOfMonth: false })).toEqual({});
+    expect(buildRecurrencePattern({ type: 'weekly', ...rule })).toEqual({ weekDays: ['sunday'] });
+  });
+
+  test('reopening a schedule restores the rule without inventing days', () => {
+    const monthly = getScheduleEditorRecurrence({ type: 'monthly', recurrence_pattern: '{"months":[1,2],"weekDays":["saturday"],"nthWeekdays":[2]}' });
+    expect(monthly).toMatchObject({ weekdayOfMonth: true, nthWeekdays: [2], weekDays: ['saturday'], selectedMonths: [1, 2], monthDays: [] });
+    const yearly = getScheduleEditorRecurrence({ type: 'yearly', recurrence_pattern: '{"months":[5],"weekDays":["sunday"],"nthWeekdays":[2]}' });
+    expect(yearly).toMatchObject({ weekdayOfMonth: true, nthWeekdays: [2], selectedMonths: [5] });
+    expect(getScheduleEditorRecurrence({ type: 'monthly' })).toMatchObject({ weekdayOfMonth: false, nthWeekdays: [] });
+  });
+
+  test('switching the rule off drops its weekdays; rules the editor never showed stay', () => {
+    const ruled = { type: 'monthly', recurrence_pattern: '{"months":[5],"weekDays":["sunday"],"nthWeekdays":[2]}' };
+    expect(mergeScheduleRecurrence('monthly', { months: [5], monthDays: [10] }, ruled)).toEqual({ months: [5], monthDays: [10] });
+    const yearlyRuled = { type: 'yearly', recurrence_pattern: '{"months":[5],"weekDays":["sunday"],"nthWeekdays":[2]}' };
+    expect(mergeScheduleRecurrence('yearly', {}, yearlyRuled)).toEqual({});
+    const hidden = { type: 'monthly', recurrence_pattern: '{"months":[10],"monthDays":[5],"weekDays":["monday"]}' };
+    expect(mergeScheduleRecurrence('monthly', { months: [10], monthDays: [5] }, hidden)).toEqual({ months: [10], monthDays: [5], weekDays: ['monday'] });
+    expect(mergeScheduleRecurrence('monthly', { months: [10], weekDays: ['friday'], nthWeekdays: [1] }, hidden))
+      .toEqual({ months: [10], weekDays: ['friday'], nthWeekdays: [1] });
+  });
+
+  test('the timing step asks for each missing part', () => {
+    const yearly = { type: 'yearly' };
+    expect(getScheduleTimingProblem(yearly, { weekdayOfMonth: true, nthWeekdays: [2], weekDays: ['sunday'] })).toMatch(/month/);
+    expect(getScheduleTimingProblem(yearly, { weekdayOfMonth: true, selectedMonths: [5], weekDays: ['sunday'] })).toMatch(/1st, 2nd/);
+    expect(getScheduleTimingProblem(yearly, { weekdayOfMonth: true, selectedMonths: [5], nthWeekdays: [2] })).toMatch(/day of the week/);
+    expect(getScheduleTimingProblem(yearly, { weekdayOfMonth: true, selectedMonths: [5], nthWeekdays: [2], weekDays: ['sunday'] })).toBeNull();
+    expect(getScheduleTimingProblem(yearly)).toBeNull();
+    // Monthly in weekday mode no longer needs days of the month.
+    expect(getScheduleTimingProblem({ type: 'monthly' }, { weekdayOfMonth: true, selectedMonths: [1], nthWeekdays: [2], weekDays: ['saturday'] })).toBeNull();
+  });
+
+  test('calendar intervals follow the rule, including the overnight tail', () => {
+    const schedule = { type: 'monthly', start_date: '2000-01-01T00:00', recurrence_pattern: JSON.stringify({
+      months: [12], weekDays: ['saturday'], nthWeekdays: [2], timeRange: { start: '22:00', end: '02:00' } }) };
+    expect(scheduleIntervalsOnDay(schedule, new Date(2026, 11, 12))).toEqual([[1320, 1440]]);  // 2nd Saturday
+    expect(scheduleIntervalsOnDay(schedule, new Date(2026, 11, 13))).toEqual([[0, 121]]);      // its tail
+    expect(scheduleIntervalsOnDay(schedule, new Date(2026, 11, 5))).toEqual([]);               // 1st Saturday
+    const mothersDay = { type: 'yearly', start_date: '2000-01-01T00:00', end_date: null,
+      recurrence_pattern: '{"months":[5],"weekDays":["sunday"],"nthWeekdays":[2]}' };
+    expect(scheduleIntervalsOnDay(mothersDay, new Date(2027, 4, 9))).toEqual([[0, 1440]]);
+    expect(scheduleIntervalsOnDay(mothersDay, new Date(2027, 4, 2))).toEqual([]);
+  });
+});
+
+describe('run preview wording', () => {
+  test('single days, evenings and spans', () => {
+    expect(formatRunWindow({ start: '2027-05-09T00:00', end: '2027-05-09T23:59' })).toBe('Sun, May 9, 2027, all day');
+    expect(formatRunWindow({ start: '2026-12-12T18:00', end: '2026-12-12T23:00' })).toBe('Sat, Dec 12, 2026, 6:00 PM to 11:00 PM');
+    expect(formatRunWindow({ start: '2026-12-04T00:00', end: '2026-12-05T23:59' })).toBe('Fri, Dec 4 through Sat, Dec 5, 2026');
+    expect(formatRunWindow({ start: '2026-12-04T22:00', end: '2026-12-05T03:00' })).toBe('Fri, Dec 4, 10:00 PM to Sat, Dec 5, 2026, 3:00 AM');
+    expect(formatRunWindow({ start: '2026-12-20T00:00', end: '2027-01-05T23:59' })).toBe('Sun, Dec 20, 2026 through Tue, Jan 5, 2027');
+  });
+
+  test('running now and open-ended windows', () => {
+    expect(formatRunWindow({ start: '2026-12-10T09:00', end: '2026-12-25T23:59', running: true })).toBe('Now through Fri, Dec 25, 2026');
+    expect(formatRunWindow({ start: '2026-12-05T01:30', end: '2026-12-05T03:00', running: true })).toBe('Now until 3:00 AM');
+    expect(formatRunWindow({ start: '2026-12-05T01:30', end: '2026-12-06T03:00', running: true })).toBe('Now until Sun, Dec 6, 2026, 3:00 AM');
+    expect(formatRunWindow({ start: '2026-12-01T12:00', end: null, running: true })).toBe('Now, with no end date');
+    expect(formatRunWindow({ start: '2027-03-01T00:00', end: null })).toBe('From Mon, Mar 1, 2027, with no end date');
+    expect(formatRunWindow({})).toBe('');
   });
 });

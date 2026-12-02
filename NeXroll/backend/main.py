@@ -11485,6 +11485,62 @@ def _refresh_schedule_next_run(schedule) -> None:
         _file_log(f"Could not compute next_run for schedule {getattr(schedule, 'id', '?')}: {e}")
 
 
+class SchedulePreviewRequest(BaseModel):
+    type: str
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    recurrence_pattern: Optional[str] = None
+    holiday_name: Optional[str] = None
+    holiday_country: Optional[str] = None
+    count: int = 5
+
+
+def _naive_schedule_datetime(text):
+    """A form date as NeXroll's wall clock, any UTC offset dropped (as create does)."""
+    if not text:
+        return None
+    value = str(text).replace('Z', '')
+    if 'T' in value:
+        date_part, _, time_part = value.partition('T')
+        value = f"{date_part}T{re.split(r'[+-]', time_part)[0]}"
+    return datetime.datetime.fromisoformat(value)
+
+
+@app.post("/schedules/preview")
+def preview_schedule_runs(preview: SchedulePreviewRequest):
+    """Next run windows of an unsaved schedule, for the form's Timing step.
+
+    Asks the scheduler's own evaluator, so it is what will happen, priority
+    aside: a higher-priority schedule can still win during these windows.
+    Nothing is saved.
+    """
+    from backend.schedule_preview import upcoming_windows
+    from backend.schedule_recurrence import recurrence_error
+    from backend.scheduler import quiet_verbose
+    from backend.yearly_schedules import normalize_yearly_schedule
+    try:
+        start = _naive_schedule_datetime(preview.start_date)
+        end = _naive_schedule_datetime(preview.end_date)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"Invalid date: {e}")
+    schedule = models.Schedule(type=preview.type, start_date=start, end_date=end,
+                               recurrence_pattern=preview.recurrence_pattern or None,
+                               holiday_name=preview.holiday_name or None,
+                               holiday_country=preview.holiday_country or None)
+    error = recurrence_error(schedule)
+    if error:
+        raise HTTPException(status_code=422, detail=error)
+    if start is None:
+        raise HTTPException(status_code=422, detail="Set a first active date.")
+    normalize_yearly_schedule(schedule)
+    count = max(1, min(int(preview.count or 5), 10))
+    with quiet_verbose():  # a linked holiday logs a line per instant checked
+        windows = upcoming_windows(scheduler, schedule, _localized_now(), count)
+    stamp = lambda value: value.isoformat(timespec='minutes') if value else None
+    return {"windows": [{"start": stamp(w["start"]), "end": stamp(w["end"]), "running": w["running"]}
+                        for w in windows]}
+
+
 @app.post("/schedules")
 def create_schedule(schedule: ScheduleCreate, db: Session = Depends(get_db)):
     _validate_schedule_references(schedule, db)

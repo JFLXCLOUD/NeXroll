@@ -2,6 +2,7 @@ import datetime as dt
 import ast
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Optional
 import unittest
@@ -100,15 +101,95 @@ class RecurrenceParityTests(unittest.TestCase):
             self.assertIsNone(self.next(s, dt.datetime(2026, 9, 26, 4)))
 
 
-def load_schedule_routes(db, scheduler):
+class NthWeekdayTests(unittest.TestCase):
+    """The 2nd Sunday of May, the last Monday: requested for Mother's Day."""
+
+    def setUp(self):
+        self.scheduler = module.Scheduler()
+
+    def next(self, schedule, now):
+        with patch.object(module, '_localized_now', return_value=now):
+            result = self.scheduler._calculate_next_run(schedule)
+        if result:
+            self.assertTrue(self.scheduler._is_schedule_active(schedule, result), result)
+        return result
+
+    def active(self, schedule, at):
+        return self.scheduler._is_schedule_active(schedule, at)
+
+    def test_mothers_day_as_yearly_second_sunday_of_may(self):
+        s = make_schedule(type='yearly', start_date=dt.datetime(2000, 1, 1), end_date=None,
+                          recurrence_pattern=json.dumps({'months': [5], 'weekDays': ['sunday'], 'nthWeekdays': [2]}))
+        self.assertTrue(self.active(s, dt.datetime(2026, 5, 10, 12)))
+        self.assertFalse(self.active(s, dt.datetime(2026, 5, 3, 12)))
+        self.assertFalse(self.active(s, dt.datetime(2026, 5, 17, 12)))
+        self.assertFalse(self.active(s, dt.datetime(2026, 6, 14, 12)))  # 2nd Sunday, wrong month
+        self.assertEqual(self.next(s, dt.datetime(2026, 12, 1)), dt.datetime(2027, 5, 9))
+        # May 1 is itself a Sunday in 2033: the 2nd Sunday is then the 8th.
+        self.assertEqual(self.next(s, dt.datetime(2033, 1, 1)), dt.datetime(2033, 5, 8))
+
+    def test_monthly_every_second_saturday_with_hours(self):
+        s = make_schedule(type='monthly', start_date=dt.datetime(2000, 1, 1), recurrence_pattern=json.dumps({
+            'months': list(range(1, 13)), 'weekDays': ['saturday'], 'nthWeekdays': [2],
+            'timeRange': {'start': '18:00', 'end': '23:00'}}))
+        self.assertEqual(self.next(s, dt.datetime(2026, 12, 1)), dt.datetime(2026, 12, 12, 18))
+        self.assertEqual(self.next(s, dt.datetime(2026, 12, 12, 23, 30)), dt.datetime(2027, 1, 9, 18))
+        self.assertFalse(self.active(s, dt.datetime(2026, 12, 5, 20)))
+
+    def test_first_and_third_friday_combine(self):
+        s = make_schedule(type='monthly', start_date=dt.datetime(2000, 1, 1), recurrence_pattern=json.dumps({
+            'weekDays': ['friday'], 'nthWeekdays': [1, 3]}))
+        fridays = [d for d in range(1, 32) if dt.date(2026, 10, d).weekday() == 4]
+        self.assertEqual([d for d in fridays if self.active(s, dt.datetime(2026, 10, d, 12))],
+                         [fridays[0], fridays[2]])
+
+    def test_last_weekday_follows_month_length(self):
+        s = make_schedule(type='monthly', start_date=dt.datetime(2000, 1, 1), recurrence_pattern=json.dumps({
+            'weekDays': ['tuesday'], 'nthWeekdays': [-1]}))
+        self.assertTrue(self.active(s, dt.datetime(2028, 2, 29, 12)))   # leap February
+        self.assertFalse(self.active(s, dt.datetime(2028, 2, 22, 12)))
+        self.assertTrue(self.active(s, dt.datetime(2027, 2, 23, 12)))   # 28-day February
+        memorial = make_schedule(type='yearly', start_date=dt.datetime(2000, 1, 1), end_date=None,
+            recurrence_pattern=json.dumps({'months': [5], 'weekDays': ['monday'], 'nthWeekdays': [-1]}))
+        self.assertEqual(self.next(memorial, dt.datetime(2026, 1, 1)), dt.datetime(2026, 5, 25))
+
+    def test_fifth_weekday_skips_months_without_one(self):
+        s = make_schedule(type='monthly', start_date=dt.datetime(2000, 1, 1), recurrence_pattern=json.dumps({
+            'weekDays': ['friday'], 'nthWeekdays': [5]}))
+        # December 2026 has four Fridays; January 2027 has five.
+        self.assertEqual(self.next(s, dt.datetime(2026, 12, 1)), dt.datetime(2027, 1, 29))
+
+    def test_overnight_hours_belong_to_the_matching_evening(self):
+        s = make_schedule(type='monthly', start_date=dt.datetime(2000, 1, 1), recurrence_pattern=json.dumps({
+            'weekDays': ['saturday'], 'nthWeekdays': [2], 'timeRange': {'start': '22:00', 'end': '02:00'}}))
+        self.assertTrue(self.active(s, dt.datetime(2026, 12, 13, 1)))    # after the 2nd Saturday
+        self.assertFalse(self.active(s, dt.datetime(2026, 12, 6, 1)))    # after the 1st
+        self.assertFalse(self.active(s, dt.datetime(2026, 12, 12, 1)))   # before the 2nd begins
+
+    def test_validation(self):
+        from backend.schedule_recurrence import parse_recurrence
+        self.assertEqual(parse_recurrence('{"weekDays":["Sunday"],"nthWeekdays":["2","-1",2]}')['nthWeekdays'], [2, -1])
+        for bad in ['{"weekDays":["sunday"],"nthWeekdays":[6]}', '{"weekDays":["sunday"],"nthWeekdays":[0]}',
+                    '{"weekDays":["sunday"],"nthWeekdays":[-2]}', '{"weekDays":["sunday"],"nthWeekdays":[true]}',
+                    '{"weekDays":["sunday"],"nthWeekdays":"2"}', '{"nthWeekdays":[2]}']:
+            with self.subTest(pattern=bad):
+                with self.assertRaises(ValueError):
+                    parse_recurrence(bad)
+                s = make_schedule(type='monthly', recurrence_pattern=bad)
+                self.assertFalse(self.active(s, dt.datetime(2026, 12, 13, 12)))
+        # An empty list is no restriction, as for the other filters.
+        self.assertEqual(parse_recurrence('{"nthWeekdays":[]}'), {'nthWeekdays': []})
+
+
+def load_schedule_routes(db, scheduler, extra=()):
     """Actual handlers, isolated from main.py's import-time workers and services."""
     wanted = {'ScheduleCreate', '_validate_schedule_references', '_resolve_holiday_window',
               '_refresh_schedule_next_run', 'create_schedule', 'update_schedule', 'get_schedules', 'scheduler_debug',
-              'ExternalScheduleCreate', 'external_create_schedule'}
+              'ExternalScheduleCreate', 'external_create_schedule', *extra}
     tree = ast.parse((Path(__file__).parents[1] / 'backend/main.py').read_text(encoding='utf-8'))
     nodes = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in wanted]
     scheduler.trigger_immediate_check = Mock()
-    env = dict(datetime=dt, json=json, Optional=Optional, BaseModel=BaseModel,
+    env = dict(datetime=dt, json=json, re=re, Optional=Optional, BaseModel=BaseModel,
         Session=Session, Depends=Depends, app=FastAPI(), get_db=lambda: db, require_api_key_full=Mock(),
         HTTPException=HTTPException, models=models, scheduler=scheduler,
         joinedload=joinedload, _file_log=Mock(), log_event=Mock(),
@@ -237,6 +318,22 @@ class ScheduleUpgradeTests(unittest.TestCase):
         payload.is_active = True
         with self.assertRaises(HTTPException):
             env['update_schedule'](row.id, payload, self.db)
+
+    def test_create_yearly_weekday_of_month_and_reject_one_without_a_weekday(self):
+        env = load_schedule_routes(self.db, self.scheduler)
+        pattern = {'months': [5], 'weekDays': ['sunday'], 'nthWeekdays': [2], 'timeRange': {'start': '17:00', 'end': ''}}
+        created = env['create_schedule'](env['ScheduleCreate'](name="Mother's Day", type='yearly',
+            start_date='2026-01-01T00:00', category_id=1, recurrence_pattern=json.dumps(pattern)), self.db)
+        row = self.db.get(models.Schedule, created['id'])
+        self.assertEqual(row.start_date.year, 2000)
+        self.assertIsNone(row.end_date)
+        self.assertEqual(json.loads(row.recurrence_pattern)['nthWeekdays'], [2])
+        self.assertEqual(row.next_run, dt.datetime(2027, 5, 9, 17))  # clock: 2026-09-24
+        with self.assertRaises(HTTPException) as error:
+            env['create_schedule'](env['ScheduleCreate'](name='No weekday', type='monthly',
+                start_date='2026-01-01T00:00', category_id=1, recurrence_pattern='{"nthWeekdays":[2]}'), self.db)
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn('weekday', error.exception.detail)
 
     def test_external_creation_also_receives_normalization_and_metadata(self):
         env = load_schedule_routes(self.db, self.scheduler)

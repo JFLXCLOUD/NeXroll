@@ -1,10 +1,24 @@
 """Shared validation and compatibility rules for persisted schedule recurrence."""
+import calendar
 import json
 import re
 from functools import lru_cache
 
 WEEKDAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
 SCHEDULE_TYPES = ('daily', 'weekly', 'monthly', 'yearly', 'holiday', 'custom')
+# nthWeekdays: which occurrence of each weekDays entry within its month.
+# 1-5 count from the start of the month; -1 is the last one.
+NTH_WEEKDAYS = (1, 2, 3, 4, 5, -1)
+
+
+def nth_weekday_matches(day, positions):
+    """Whether `day` is the nth (1-5) or last (-1) of its weekday in its month.
+
+    The 2nd Sunday is always day 8-14; the last is within 7 days of month end.
+    """
+    if (day.day - 1) // 7 + 1 in positions:
+        return True
+    return -1 in positions and day.day + 7 > calendar.monthrange(day.year, day.month)[1]
 
 
 def parse_recurrence(raw):
@@ -45,6 +59,19 @@ def _normalize(value):
         if any(day not in WEEKDAYS for day in days):
             raise ValueError('weekDays must contain full weekday names.')
         result['weekDays'] = list(dict.fromkeys(days))
+    if value.get('nthWeekdays') is not None:
+        if not isinstance(value['nthWeekdays'], list):
+            raise ValueError('nthWeekdays must be a list.')
+        positions = []
+        for item in value['nthWeekdays']:
+            if isinstance(item, bool) or not re.fullmatch(r'-?\d', str(item).strip()) or int(item) not in NTH_WEEKDAYS:
+                raise ValueError('nthWeekdays must contain 1 to 5, or -1 for the last.')
+            positions.append(int(item))
+        # Without a weekday, "the 2nd" means nothing a user picked; fail
+        # closed rather than run every day of the month's second week.
+        if positions and not result.get('weekDays'):
+            raise ValueError('Pick a weekday for the 1st, 2nd, 3rd, 4th, 5th or last weekday rule.')
+        result['nthWeekdays'] = list(dict.fromkeys(positions))
     if value.get('timeRange') is not None:
         window = value['timeRange']
         if not isinstance(window, dict):

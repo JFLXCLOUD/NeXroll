@@ -1,0 +1,51 @@
+/* "Runs next" on the schedule form's Timing step. Theme variables only. */
+.nx-run-preview {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nx-section-accent) 5%, var(--input-bg));
+  min-width: 0;
+}
+.nx-run-preview header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.nx-run-preview header strong { font-size: 13px; color: var(--text-color); }
+.nx-run-preview header span { font-size: 12px; color: var(--text-secondary); }
+.nx-run-preview ol {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  transition: opacity 0.15s;
+}
+.nx-run-preview ol.is-updating { opacity: 0.55; }
+.nx-run-preview li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-color);
+  overflow-wrap: anywhere;
+}
+.nx-run-preview li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--nx-section-accent) 55%, transparent);
+}
+.nx-run-preview li.is-running { font-weight: 600; }
+.nx-run-preview li.is-running::before { background: var(--success-color); }
+.nx-run-preview p { margin: 0; font-size: 12px; line-height: 1.5; }
+.nx-run-preview-muted { color: var(--text-secondary); }
+.nx-run-preview-warn { color: color-mix(in srgb, var(--warning-color) 75%, var(--text-color)); }

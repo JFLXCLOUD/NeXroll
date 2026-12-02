@@ -35,6 +35,8 @@ import GenrePicker from './components/GenrePicker';
 import { blocksHaveConditions, chainInfo, chainLabel, hasCondition, insertBlockAt, moveBlockTo, needsPlaybackInfo, otherwiseForChoice, removeBlockAt, useBuilderMode, useBuilderView } from './utils/sequenceConditions';
 import Sidebar from './components/Sidebar';
 import YearlyScheduleFields from './components/YearlyScheduleFields';
+import WeekdayOfMonthFields from './components/WeekdayOfMonthFields';
+import ScheduleRunPreview from './components/ScheduleRunPreview';
 import OnboardingWizard from './components/OnboardingWizard';
 import ToastHost from './components/Toast';
 import NexUpApprovedPages from './components/NexUpApprovedPages';
@@ -47,6 +49,8 @@ import { MAX_UPLOAD_BYTES, VIDEO_EXTENSIONS, fileKey, isFinished, isTooLarge, me
 import {
   buildBlendBothChanges,
   buildRecurrencePattern,
+  describeNthWeekdays,
+  matchesNthWeekday,
   getScheduleEditorRecurrence,
   mergeScheduleRecurrence,
   getScheduleStorageDates,
@@ -2200,6 +2204,7 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
         const day = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][dayDate.getDay()];
         if (!pattern.weekDays.map(value => String(value).toLowerCase()).includes(day)) return false;
       }
+      if (pattern.nthWeekdays?.length && !matchesNthWeekday(dayDate, pattern.nthWeekdays)) return false;
     } catch (e) {
       console.error('Failed to parse recurrence pattern:', e);
     }
@@ -2246,6 +2251,10 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
   const [weekDays, setWeekDays] = useState([]); // For weekly: ['monday', 'wednesday', 'friday']
   const [selectedMonths, setSelectedMonths] = useState([]); // For monthly: which months are active [1-12]
   const [monthDays, setMonthDays] = useState([]); // For monthly: which days of the month [1-31]
+  // Monthly/Yearly "the 2nd Sunday" rule: on/off, and which occurrences
+  // (1-5, -1 = last) of the weekDays picks.
+  const [weekdayOfMonth, setWeekdayOfMonth] = useState(false);
+  const [nthWeekdays, setNthWeekdays] = useState([]);
   const [timeRange, setTimeRange] = useState({ start: '', end: '' }); // For daily time ranges
 
   // Active Schedules display state
@@ -2308,7 +2317,7 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
       setSequenceBlocks([]);
       setLoadedSavedSequenceId(null);
       setWeekDays([]);
-      setSelectedMonths([]); setMonthDays([]);
+      setSelectedMonths([]); setMonthDays([]); setWeekdayOfMonth(false); setNthWeekdays([]);
       setTimeRange({ start: '', end: '' });
     };
     const returningFromBuilder = previousTab === BUILDER && activeTab === FORM && builderForSchedule;
@@ -2407,6 +2416,8 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
             if (draft.sequenceBlocks) setSequenceBlocks(draft.sequenceBlocks);
             if (draft.selectedMonths) setSelectedMonths(draft.selectedMonths);
             if (draft.monthDays) setMonthDays(draft.monthDays);
+            setWeekdayOfMonth(Boolean(draft.weekdayOfMonth));
+            setNthWeekdays(Array.isArray(draft.nthWeekdays) ? draft.nthWeekdays : []);
             showAlert('Restored your saved schedule draft.', 'info');
           }
         } catch (e) {
@@ -4130,14 +4141,20 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
 
   // Shared validation for schedule recurrence patterns (used by both create and update)
   const validateScheduleRecurrence = () => {
-    const problem = getScheduleTimingProblem(scheduleForm, { timeRange, weekDays, selectedMonths, monthDays });
+    const problem = getScheduleTimingProblem(scheduleForm, { timeRange, weekDays, selectedMonths, monthDays, weekdayOfMonth, nthWeekdays });
     if (problem) { alert(problem); return false; }
     return true;
   };
 
   // Build the common schedule data object + recurrence pattern (used by both create and update)
   const buildScheduleData = () => {
-    const { start_date: normalizedStartDate, end_date: normalizedEndDate } = getScheduleStorageDates(scheduleForm);
+    // "The 2nd Sunday of May" is an all-year Yearly narrowed by recurrence
+    // filters, whatever dates the form held before (a Monthly's last date).
+    const yearlyByWeekday = scheduleForm.type === 'yearly' && weekdayOfMonth
+      && !(scheduleForm.holiday_name && scheduleForm.holiday_country);
+    const { start_date: normalizedStartDate, end_date: normalizedEndDate } = yearlyByWeekday
+      ? { start_date: '2000-01-01T00:00', end_date: '' }
+      : getScheduleStorageDates(scheduleForm);
 
     const data = {
       name: scheduleForm.name.trim(),
@@ -4172,7 +4189,10 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
       timeRange,
       weekDays,
       selectedMonths,
-      monthDays
+      monthDays,
+      // A Yearly linked to a holiday follows the holiday's date instead.
+      weekdayOfMonth: weekdayOfMonth && !data.holiday_name,
+      nthWeekdays
     });
     recurrencePattern = mergeScheduleRecurrence(scheduleForm.type, recurrencePattern, editingSchedule);
     if (Object.keys(recurrencePattern).length > 0) {
@@ -4194,7 +4214,7 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
   // the Timing step marking the field required in the first place.
   const scheduleStepProblem = (step) => {
     if (step === 1 && !scheduleForm.name.trim()) return 'Give the schedule a name before continuing.';
-    if (step === 2) return getScheduleTimingProblem(scheduleForm, { timeRange, weekDays, selectedMonths, monthDays });
+    if (step === 2) return getScheduleTimingProblem(scheduleForm, { timeRange, weekDays, selectedMonths, monthDays, weekdayOfMonth, nthWeekdays });
     return null;
   };
 
@@ -4327,7 +4347,7 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
         setSequenceBlocks([]);
         setLoadedSavedSequenceId(null);
         setWeekDays([]);
-        setSelectedMonths([]); setMonthDays([]);
+        setSelectedMonths([]); setMonthDays([]); setWeekdayOfMonth(false); setNthWeekdays([]);
         setTimeRange({ start: '', end: '' });
         // Always refresh from the server: the raw POST response doesn't carry
         // every field (recurrence_pattern, etc.) that conflict detection needs,
@@ -6120,6 +6140,8 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
     setWeekDays(editorRecurrence.weekDays);
     setSelectedMonths(editorRecurrence.selectedMonths);
     setMonthDays(editorRecurrence.monthDays);
+    setWeekdayOfMonth(editorRecurrence.weekdayOfMonth);
+    setNthWeekdays(editorRecurrence.nthWeekdays);
 
     // Check if schedule has a sequence
     console.log('Editing schedule:', schedule);
@@ -6172,7 +6194,7 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
     setSequenceBlocks([]);
     setLoadedSavedSequenceId(null);
     setWeekDays([]);
-    setSelectedMonths([]); setMonthDays([]);
+    setSelectedMonths([]); setMonthDays([]); setWeekdayOfMonth(false); setNthWeekdays([]);
     setTimeRange({ start: '', end: '' });
     setScheduleCreateStep(1);
     setActiveTab('schedules');
@@ -6276,7 +6298,7 @@ const isScheduleActiveOnDay = (schedule, dayTime, normalizeDay) => {
         setSequenceBlocks([]);
         setLoadedSavedSequenceId(null);
         setWeekDays([]);
-        setSelectedMonths([]); setMonthDays([]);
+        setSelectedMonths([]); setMonthDays([]); setWeekdayOfMonth(false); setNthWeekdays([]);
         setTimeRange({ start: '', end: '' });
         setScheduleCreateStep(1);
         setActiveTab('schedules');
@@ -8971,7 +8993,7 @@ const DashboardTiles = {
                   <button type="button" className="button button-secondary" onClick={handleCancelScheduleEdit}><X size={15} /> Cancel</button>
                 ) : (
                   <button type="button" className="button button-secondary" onClick={() => {
-                    localStorage.setItem('nx_schedule_draft', JSON.stringify({ scheduleForm, weekDays, timeRange, scheduleMode, sequenceBlocks, selectedMonths, monthDays }));
+                    localStorage.setItem('nx_schedule_draft', JSON.stringify({ scheduleForm, weekDays, timeRange, scheduleMode, sequenceBlocks, selectedMonths, monthDays, weekdayOfMonth, nthWeekdays }));
                     showAlert('Schedule draft saved in this browser.', 'success');
                   }}><Save size={15} /> Save draft</button>
                 )}
@@ -18693,7 +18715,7 @@ const DashboardTiles = {
                 setSequenceBlocks([]);
                 setLoadedSavedSequenceId(null);
                 setWeekDays([]);
-                setSelectedMonths([]); setMonthDays([]);
+                setSelectedMonths([]); setMonthDays([]); setWeekdayOfMonth(false); setNthWeekdays([]);
                 setTimeRange({ start: '', end: '' });
               }}
             >
@@ -19677,21 +19699,26 @@ const DashboardTiles = {
     const scheduleRecurrence = schedule => {
       const type = String(schedule.type || 'schedule');
       let detail = '';
+      let pattern = {};
+      try { pattern = JSON.parse(schedule.recurrence_pattern || '{}') || {}; } catch (_) {}
+      // "Yearly / 2nd Sun of May", "Monthly / Last Fri"
+      const weekdayRule = Array.isArray(pattern.nthWeekdays) && pattern.nthWeekdays.length
+        ? describeNthWeekdays({ nthWeekdays: pattern.nthWeekdays, weekDays: pattern.weekDays || [], months: pattern.months || [] }, { short: true })
+        : '';
       if (type === 'yearly') {
         if (schedule.holiday_name && schedule.holiday_country) return `Yearly / ${schedule.holiday_name}`;
+        if (weekdayRule) return `Yearly / ${weekdayRule}`;
         const format = value => new Date(value).toLocaleDateString([], { month: 'short', day: 'numeric' });
         return schedule.end_date ? `Yearly / ${format(schedule.start_date)} - ${format(schedule.end_date)}` : 'Yearly / All year';
       }
-      try {
-        const pattern = JSON.parse(schedule.recurrence_pattern || '{}');
-        if (pattern.timeRange?.start) {
-          const [hourText, minute = '00'] = String(pattern.timeRange.start).split(':');
-          const hour = Number(hourText);
-          detail = `${hour % 12 || 12}:${minute} ${hour >= 12 ? 'PM' : 'AM'}`;
-        } else if (Array.isArray(pattern.weekDays) && pattern.weekDays.length) {
-          detail = pattern.weekDays.map(day => String(day).slice(0, 3)).join(', ');
-        }
-      } catch (_) {}
+      if (weekdayRule) return `${type.charAt(0).toUpperCase()}${type.slice(1)} / ${weekdayRule}`;
+      if (pattern.timeRange?.start) {
+        const [hourText, minute = '00'] = String(pattern.timeRange.start).split(':');
+        const hour = Number(hourText);
+        detail = `${hour % 12 || 12}:${minute} ${hour >= 12 ? 'PM' : 'AM'}`;
+      } else if (Array.isArray(pattern.weekDays) && pattern.weekDays.length) {
+        detail = pattern.weekDays.map(day => String(day).slice(0, 3)).join(', ');
+      }
       return `${type.charAt(0).toUpperCase()}${type.slice(1)}${detail ? ` / ${detail}` : ''}`;
     };
 
@@ -19913,8 +19940,15 @@ const DashboardTiles = {
     ];
     const selectedCategory = categories.find(category => String(category.id) === String(scheduleForm.category_id));
     const selectedSequence = savedSequences.find(sequence => sequence.id === loadedSavedSequenceId);
+    const weekdayRuleReady = nthWeekdays.length > 0 && weekDays.length > 0
+      && (scheduleForm.type !== 'yearly' || selectedMonths.length > 0);
+    const weekdayRuleText = weekdayOfMonth && ['monthly', 'yearly'].includes(scheduleForm.type) && !scheduleForm.holiday_name
+      ? (weekdayRuleReady ? describeNthWeekdays({ nthWeekdays, weekDays, months: selectedMonths }) : 'a weekday of the month (not finished)')
+      : '';
     const recurrenceLabel = scheduleForm.type === 'weekly'
       ? `${weekDays.length ? weekDays.map(day => day.slice(0, 3)).join(', ') : 'No days selected'}${timeRange.start ? ` / ${timeRange.start}${timeRange.end ? ` - ${timeRange.end}` : ''}` : ''}`
+      : weekdayRuleText
+        ? `${scheduleForm.type === 'yearly' ? 'Every year: ' : 'Monthly: '}${weekdayRuleText}`
       : scheduleForm.type === 'yearly'
         ? (scheduleForm.holiday_name || (scheduleForm.end_date ? `Every year: ${new Date(scheduleForm.start_date).toLocaleDateString([], { month: 'short', day: 'numeric' })} to ${new Date(scheduleForm.end_date).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : 'Every year: All year'))
         : `${scheduleForm.type.charAt(0).toUpperCase()}${scheduleForm.type.slice(1)}`;
@@ -19932,7 +19966,9 @@ const DashboardTiles = {
       is_active: true,
       category_id: scheduleMode === 'simple' && scheduleForm.category_id ? parseInt(scheduleForm.category_id) : null
     };
-    const draftConflicts = getScheduleConflicts(draftScheduleForConflicts);
+    // Half-picked "2nd Sunday" rules would be checked as all year.
+    const timingUnfinished = Boolean(weekdayRuleText) && !weekdayRuleReady;
+    const draftConflicts = timingUnfinished ? [] : getScheduleConflicts(draftScheduleForConflicts);
 
     return (
       <form id="nx-approved-schedule-form" className="nx-schedule-draft" onSubmit={editingSchedule ? handleUpdateSchedule : handleCreateSchedule}>
@@ -20020,21 +20056,35 @@ const DashboardTiles = {
                         );
                       })}
                     </div>
-                    <div className="nx-draft-monthday-head">
-                      <span>Days of the month</span>
-                      <div>
-                        <button type="button" className="nx-draft-btn small" onClick={() => setMonthDays(Array.from({ length: 31 }, (_, i) => i + 1))}>Select all</button>
-                        <button type="button" className="nx-draft-btn small ghost" onClick={() => setMonthDays([])}>Clear</button>
+                    <div className="nx-draft-monthly-mode">
+                      <span>Runs on</span>
+                      <div className="nx-draft-segmented" role="group" aria-label="Monthly runs on">
+                        <button type="button" className={!weekdayOfMonth ? 'active' : ''} aria-pressed={!weekdayOfMonth} onClick={() => setWeekdayOfMonth(false)}>Days of the month</button>
+                        <button type="button" className={weekdayOfMonth ? 'active' : ''} aria-pressed={weekdayOfMonth} onClick={() => setWeekdayOfMonth(true)}>Weekday of the month</button>
                       </div>
                     </div>
-                    <div className="nx-draft-monthday-grid">
-                      {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
-                        const on = monthDays.includes(day);
-                        return (
-                          <button type="button" key={day} className={on ? 'on' : ''} onClick={() => setMonthDays(on ? monthDays.filter(d => d !== day) : [...monthDays, day].sort((a, b) => a - b))}>{day}</button>
-                        );
-                      })}
-                    </div>
+                    {weekdayOfMonth ? (
+                      <WeekdayOfMonthFields nthWeekdays={nthWeekdays} onNthChange={setNthWeekdays}
+                        weekDays={weekDays} onWeekDaysChange={setWeekDays} months={selectedMonths} />
+                    ) : (
+                      <>
+                        <div className="nx-draft-monthday-head">
+                          <span>Days of the month</span>
+                          <div>
+                            <button type="button" className="nx-draft-btn small" onClick={() => setMonthDays(Array.from({ length: 31 }, (_, i) => i + 1))}>Select all</button>
+                            <button type="button" className="nx-draft-btn small ghost" onClick={() => setMonthDays([])}>Clear</button>
+                          </div>
+                        </div>
+                        <div className="nx-draft-monthday-grid">
+                          {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
+                            const on = monthDays.includes(day);
+                            return (
+                              <button type="button" key={day} className={on ? 'on' : ''} onClick={() => setMonthDays(on ? monthDays.filter(d => d !== day) : [...monthDays, day].sort((a, b) => a - b))}>{day}</button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
                 {scheduleForm.type !== 'yearly' && (
@@ -20047,7 +20097,14 @@ const DashboardTiles = {
                     <label><span>Last active date</span><input type="datetime-local" value={scheduleForm.end_date} onChange={event => setScheduleForm({ ...scheduleForm, end_date: event.target.value })} /></label>
                   </div>
                 )}
-                {scheduleForm.type === 'yearly' && <YearlyScheduleFields value={scheduleForm} onChange={setScheduleForm} timeRange={timeRange} onTimeChange={setTimeRange} />}
+                {scheduleForm.type === 'yearly' && <YearlyScheduleFields value={scheduleForm} onChange={setScheduleForm} timeRange={timeRange} onTimeChange={setTimeRange}
+                  weekdayRule={{ enabled: weekdayOfMonth, nthWeekdays, weekDays, months: selectedMonths }}
+                  onWeekdayRuleChange={change => {
+                    if ('enabled' in change) setWeekdayOfMonth(change.enabled);
+                    if (change.nthWeekdays) setNthWeekdays(change.nthWeekdays);
+                    if (change.weekDays) setWeekDays(change.weekDays);
+                    if (change.months) setSelectedMonths(change.months);
+                  }} />}
                 {scheduleForm.type === 'holiday' && (
                   <div className="nx-draft-fields nx-draft-date-fields">
                     <p style={{ gridColumn: '1 / -1' }}>Choose a holiday to follow its calendar date. Leave both fields blank for a fixed date that repeats annually. The first active year is preserved.</p>
@@ -20075,8 +20132,19 @@ const DashboardTiles = {
                     <small>{scheduleForm.holiday_name
                       ? `Runs on ${(formHolidays.find(h => h.name === scheduleForm.holiday_name) || {}).date || 'its next occurrence'}, and moves itself each year.`
                       : "Only holidays this country's calendar actually publishes are listed, so a schedule can't be saved against a name that will never resolve. Easter, for instance, is not a US public holiday."}</small></label>
+                    {!scheduleForm.holiday_name && (
+                      <p className="nx-draft-field-hint" style={{ gridColumn: '1 / -1' }}>
+                        Not listed? Mother's Day, Father's Day and other days that aren't public holidays can run every year as a weekday of a month, such as the 2nd Sunday of May.{' '}
+                        <button type="button" className="nx-draft-link" onClick={() => {
+                          setScheduleForm(form => ({ ...form, type: 'yearly', holiday_name: '', holiday_country: '', start_date: '2000-01-01T00:00', end_date: '' }));
+                          setWeekdayOfMonth(true);
+                        }}>Set it up as Yearly</button>
+                      </p>
+                    )}
                   </div>
                 )}
+                <ScheduleRunPreview apiUrl={apiUrl} schedule={draftScheduleForConflicts}
+                  problem={scheduleStepProblem(2)} paused={editingSchedule?.is_active === false} timezone={currentTimezone} />
               </div>
             )}
 
@@ -20161,7 +20229,7 @@ const DashboardTiles = {
                 <div><dt>Playback</dt><dd>{scheduleMode === 'advanced' ? 'Sequence' : scheduleForm.playlist ? 'Playlist' : 'Shuffle'}</dd></div>
                 <div><dt>Priority</dt><dd>{scheduleForm.priority} / {behaviorLabel}</dd></div>
               </dl>
-              <div className="nx-draft-mini-card"><div><strong>Conflict check</strong><span className={`nx-draft-badge${draftConflicts.length ? ' warn' : ''}`}>{draftConflicts.length} likely</span></div><p>{draftConflicts.length > 0 ? `Overlaps: ${draftConflicts.map(c => c.schedule.name).join(', ')}` : 'No overlaps detected with this schedule’s current settings.'}</p></div>
+              <div className="nx-draft-mini-card"><div><strong>Conflict check</strong><span className={`nx-draft-badge${draftConflicts.length ? ' warn' : ''}`}>{draftConflicts.length} likely</span></div><p>{timingUnfinished ? 'Finish the timing to check for overlaps.' : draftConflicts.length > 0 ? `Overlaps: ${draftConflicts.map(c => c.schedule.name).join(', ')}` : 'No overlaps detected with this schedule’s current settings.'}</p></div>
             </div>
           </aside>
         </div>

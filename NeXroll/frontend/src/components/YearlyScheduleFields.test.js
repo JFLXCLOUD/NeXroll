@@ -51,3 +51,40 @@ test('yearly daily time windows persist without inheriting other form types cons
   expect(buildRecurrencePattern({ type: 'yearly', timeRange: { start: '22:00', end: '03:00' }, weekDays: ['monday'], selectedMonths: [8], monthDays: [1] }))
     .toEqual({ timeRange: { start: '22:00', end: '03:00' } });
 });
+
+function RuleEditor() {
+  const [value, setValue] = useState({ start_date: '2000-03-01T00:00', end_date: '2000-03-31T23:59' });
+  const [rule, setRule] = useState({ enabled: false, nthWeekdays: [], weekDays: [], months: [] });
+  return <>
+    <YearlyScheduleFields value={value} onChange={setValue}
+      weekdayRule={rule} onWeekdayRuleChange={change => setRule(current => ({ ...current, ...change }))} />
+    <output data-testid="saved">{JSON.stringify({ value, rule })}</output>
+  </>;
+}
+
+test("sets up Mother's Day as the 2nd Sunday of May", () => {
+  render(<RuleEditor />);
+  fireEvent.change(screen.getByLabelText('Yearly date range'), { target: { value: 'weekday' } });
+  expect(screen.queryByLabelText('Starts month')).toBeNull();
+  expect(screen.getByText(/Pick which one, a day and a month/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '2nd' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sunday' }));
+  fireEvent.click(screen.getByRole('button', { name: 'May' }));
+  expect(screen.getByText('Runs every year on the 2nd Sunday of May.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '2nd' }).getAttribute('aria-pressed')).toBe('true');
+  const { value, rule } = saved();
+  expect(value).toEqual({ start_date: '2000-01-01T00:00', end_date: '' });
+  expect(rule).toEqual({ enabled: true, nthWeekdays: [2], weekDays: ['sunday'], months: [5] });
+  expect(buildRecurrencePattern({ type: 'yearly', weekdayOfMonth: rule.enabled, nthWeekdays: rule.nthWeekdays,
+    weekDays: rule.weekDays, selectedMonths: rule.months })).toEqual({ months: [5], weekDays: ['sunday'], nthWeekdays: [2] });
+  fireEvent.click(screen.getByRole('button', { name: '5th' }));
+  expect(screen.getByText(/no 5th Sunday is skipped/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Yearly date range'), { target: { value: 'range' } });
+  expect(saved().rule.enabled).toBe(false);
+  expect(saved().value.end_date).toBe('2000-01-01T23:59');
+});
+
+test('without the rule handlers the third choice is not offered', () => {
+  render(<Editor />);
+  expect(screen.getByLabelText('Yearly date range').querySelectorAll('option')).toHaveLength(2);
+});
