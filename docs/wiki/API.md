@@ -492,6 +492,41 @@ Content-Type: application/json
 DELETE /schedules/{id}
 ```
 
+### Preview When a Schedule Runs
+
+```http
+POST /schedules/preview
+Content-Type: application/json
+
+{
+  "type": "yearly",
+  "start_date": "2000-01-01T00:00",
+  "recurrence_pattern": "{\"months\":[5],\"weekDays\":[\"sunday\"],\"nthWeekdays\":[2]}",
+  "count": 2
+}
+```
+
+Works out the next runs of timing that hasn't been saved, using the same rules
+as the scheduler. Nothing is stored. Takes `type`, `start_date`, `end_date`,
+`recurrence_pattern`, `holiday_name`, `holiday_country` and `count` (1-10,
+default 5). Returns windows in NeXroll's time zone; `end` is the last minute
+that plays, `null` when it runs on with no end, and `running` marks one under
+way now:
+
+```json
+{"windows": [
+  {"start": "2027-05-09T00:00", "end": "2027-05-09T23:59", "running": false},
+  {"start": "2028-05-14T00:00", "end": "2028-05-14T23:59", "running": false}
+]}
+```
+
+Invalid timing answers 422 with the reason. Priority isn't considered: a
+higher-priority schedule can still win during these windows.
+
+In `recurrence_pattern`, `nthWeekdays` (1-5, or -1 for the last) picks which
+of each `weekDays` entry in the month counts: `"weekDays":["sunday"],"nthWeekdays":[2]`
+is the 2nd Sunday. It needs at least one weekday.
+
 ### Get Active Schedules
 
 ```http

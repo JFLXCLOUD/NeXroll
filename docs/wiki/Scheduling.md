@@ -10,9 +10,9 @@ Choose the recurrence separately from whether a schedule is Standard, Exclusive 
 |---|---|
 | **Daily** | Each day within its saved first/last dates and optional daily hours |
 | **Weekly** | Selected weekdays within its saved date limits and optional daily hours |
-| **Monthly** | Selected months and days of the month, within saved date limits and optional daily hours |
-| **Yearly** | A recurring month/day window each year, with optional daily hours |
-| **Holiday** | A linked holiday occurrence, or the saved fixed dates of an older unlinked holiday schedule |
+| **Monthly** | Selected months, on days of the month or on a weekday of the month (such as the 2nd Saturday), within saved date limits and optional daily hours |
+| **Yearly** | All year, a recurring month/day window, or a weekday of a month (such as the 2nd Sunday of May), with optional daily hours |
+| **Holiday** | A linked public holiday occurrence, or the saved fixed dates of an older unlinked holiday schedule |
 
 > **New in 2.2.0:** Next-run calculation, calendar intervals, and playback now use consistent timing rules. The following upgrade behavior includes these fixes.
 
@@ -21,6 +21,27 @@ Choose the recurrence separately from whether a schedule is Standard, Exclusive 
 Choose the first and last **month and day**, such as December 1 through December 25. A window can cross New Year, such as December 20 through January 5. The old stored year used to represent these dates does not expire the schedule. Optional daily hours restrict playback inside the seasonal window.
 
 A February 29-only window runs in leap years. A wider season containing February 29 still runs on its valid dates in other years; the missing day does not disable the whole season. Review the next occurrence and calendar after saving. You do not need to delete and recreate an older Yearly schedule to repair its next-run date.
+
+### Runs next
+
+The **Timing** step lists the schedule's next five runs as you change it, worked out with the same rules the scheduler uses, so you can check a rule before saving it. For example, the 2nd Sunday of May shows **Sun, May 9, 2027, all day**, then **Sun, May 14, 2028, all day**. Days in a row show as one run (**Fri, Dec 4 through Sat, Dec 5, 2026**), and overnight hours show where they end (**Fri, Dec 4, 10:00 PM to Sat, Dec 5, 2026, 3:00 AM**). A schedule that is running shows **Now through...**, and one with no gaps and no last date shows **Now, with no end date**.
+
+If the timing isn't finished, the list says what is missing. If the schedule would never run again (for example, a last date that has passed), it says so. Times are in NeXroll's time zone, shown beside the list. The list doesn't consider priority: during an overlap, a higher-priority schedule can still play instead.
+
+### A weekday of the month (Mother's Day, the 2nd Saturday)
+
+Some days move every year but always fall on the same weekday: Mother's Day in the US is the 2nd Sunday of May, Father's Day the 3rd Sunday of June, Memorial Day the last Monday of May. These are not public holidays in most countries, so the **Holiday** list doesn't have them. Set them up with a weekday rule instead:
+
+- **Once a year:** choose **Yearly**, then **Runs every year: A weekday of a month**. Pick which one (1st, 2nd, 3rd, 4th, 5th or Last), the day and the month. Mother's Day is **2nd**, **Sunday**, **May**.
+- **Every month:** choose **Monthly**, pick the months, then **Runs on: Weekday of the month**. A movie club on the 2nd Saturday of each month is **2nd**, **Saturday** with all twelve months selected.
+
+You can pick more than one of each. **1st** and **3rd** with **Friday** runs on the 1st and 3rd Friday. **Last** is the final one in the month, however long the month is. A month with no 5th of that weekday is skipped.
+
+The Holiday step links here too: if the day you want isn't listed, **Set it up as Yearly** switches the schedule to this rule.
+
+Daily start and end times work as they do everywhere else. Hours that run past midnight belong to the matching evening: 10 PM to 2 AM on the 2nd Saturday also plays until 2 AM on the Sunday after it.
+
+A weekday rule covers the day itself. For several days around it, such as the whole Mother's Day weekend, use a Yearly date range and move it each year. Picking **2nd** with **Saturday** and **Sunday** doesn't do it: when May 1 is a Sunday, the 2nd Saturday falls six days after Mother's Day.
 
 ### Monthly and Holiday timing
 
