@@ -1,5 +1,26 @@
 ﻿# Changelog
 
+## [2.6.0] - 12-09-2026
+
+> Sound Correction evens out preroll volume, and schedules can run on a weekday of the month, such as the 2nd Sunday of May for Mother's Day, with a preview of when they run next.
+
+### Upgrading
+
+- **Windows: Settings > System > Install Update** installs 2.6.0, or run the installer over your existing install.
+- **Docker: `:2.5` stays on 2.5.3.** Use `:2.6`, `:2` or `latest` for this release.
+- **No settings to change and no plugin update.** A table for loudness figures and the target loudness setting are added on first start. Nothing is leveled until you choose to.
+
+### Added
+
+- [#55](https://github.com/JFLXCLOUD/NeXroll/issues/55): **Library > Sound Correction** measures every preroll and levels the ones you pick to the same loudness (-24 LUFS by default), so none plays much louder or quieter than the rest. Only the sound changes, and NeXroll keeps the original so Restore original puts it back.
+- **Schedules can run on a weekday of the month,** such as the 2nd Sunday of May for Mother's Day (Yearly) or every 2nd Saturday (Monthly), including the last one in the month.
+- **The schedule form shows when a schedule will run next** as you set its timing, before you save.
+
+### Security
+
+- **The Windows installer moves to Python 3.14.11** with CPython's security fixes and current packages, including yt-dlp 2026.12.6 (2.5.3 had 2026.11.23). The Docker image runs Python 3.14.11 too.
+- **The frontend's build tools are updated to patched releases** (security advisories in build-time packages).
+
 ## [2.5.3] - 11-30-2026
 
 > One NeX-Up fix: returning TV shows get the new season's trailer instead of an earlier one, and a trailer you download again really is the new video.
