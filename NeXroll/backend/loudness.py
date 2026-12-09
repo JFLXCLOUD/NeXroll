@@ -33,6 +33,7 @@ install that never uses this never spends CPU on it.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
@@ -280,13 +281,31 @@ def originals_folder(path: str, prerolls_dir: Optional[str]) -> str:
     return os.path.join(base, ORIGINALS_DIR_NAME)
 
 
+def free_original_path(folder: str, key, filename: str) -> str:
+    """A name in the originals folder that nothing has. A file already there is
+    never reused or removed: it can be the only copy of another file's original
+    sound (a second NeXroll on the same folder, or a database restored from
+    before a level, numbers its rows from 1 again)."""
+    candidate = os.path.join(folder, f"{key}-{filename}")
+    number = 2
+    while os.path.lexists(candidate):
+        candidate = os.path.join(folder, f"{key}-{number}-{filename}")
+        number += 1
+    return candidate
+
+
 def keep_original(path: str, destination: str) -> None:
     """A second name for the file (instant, no extra space until the file is
-    replaced), or a copy where links aren't possible."""
+    replaced), or a copy where links aren't possible. Raises FileExistsError
+    rather than write over a file already at ``destination``."""
     os.makedirs(os.path.dirname(destination), exist_ok=True)
     try:
         os.link(path, destination)
+    except FileExistsError:
+        raise
     except (OSError, AttributeError, NotImplementedError):
+        if os.path.lexists(destination):
+            raise FileExistsError(errno.EEXIST, "already exists", destination)
         shutil.copy2(path, destination)
 
 
@@ -1085,8 +1104,7 @@ class LoudnessService:
 
             if not leveled_before:
                 folder = originals_folder(path, self._prerolls_dir())
-                new_original = os.path.join(folder, f"{row.id}-{os.path.basename(path)}")
-                _remove_quietly(new_original)
+                new_original = free_original_path(folder, row.id, os.path.basename(path))
                 original_hash = sha256_file(path)
                 original_size = os.path.getsize(path)
                 try:

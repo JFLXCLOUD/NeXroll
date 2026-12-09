@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException, Query
@@ -118,6 +119,30 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(loudness.originals_folder(inside, root), os.path.join(root, ".nexroll-originals"))
         self.assertEqual(loudness.originals_folder(outside, root),
                          os.path.join(os.path.dirname(outside), ".nexroll-originals"))
+
+    def test_keep_original_never_writes_over_a_file(self):
+        tmp = tempfile.mkdtemp(prefix="nexroll-keep-")
+        try:
+            source = os.path.join(tmp, "a.mp4")
+            Path(source).write_bytes(b"new")
+            folder = os.path.join(tmp, ".nexroll-originals")
+            os.makedirs(folder)
+            theirs = os.path.join(folder, "1-a.mp4")
+            Path(theirs).write_bytes(b"old")
+            with self.assertRaises(FileExistsError):
+                loudness.keep_original(source, theirs)
+            # Where links aren't possible the copy must not write over it either.
+            with mock.patch.object(loudness.os, "link", side_effect=OSError("no links here")):
+                with self.assertRaises(FileExistsError):
+                    loudness.keep_original(source, theirs)
+            self.assertEqual(Path(theirs).read_bytes(), b"old")
+            free = loudness.free_original_path(folder, 1, "a.mp4")
+            self.assertEqual(os.path.basename(free), "1-2-a.mp4")
+            Path(free).write_bytes(b"also taken")
+            self.assertEqual(os.path.basename(loudness.free_original_path(folder, 1, "a.mp4")), "1-3-a.mp4")
+            self.assertEqual(os.path.basename(loudness.free_original_path(folder, 2, "a.mp4")), "2-a.mp4")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _make_clip(path, volume_db, seconds=3, timecode=False, silent=False):
@@ -250,6 +275,29 @@ class LevelingTests(unittest.TestCase):
         self.assertEqual(row.lufs, before)
         self.assertFalse(os.path.exists(os.path.join(self.root, ".nexroll-originals")))
         self.assertEqual(self.service.item(loud_id)["status"], "loud")
+
+    def test_an_original_already_in_the_folder_is_never_written_over(self):
+        # Another NeXroll on the same folder, or a database restored from before
+        # a level, numbers its rows from 1 too: the file it kept must survive.
+        loud_id, loud = self._add("Loud.mp4", volume_db=12)
+        self.service.measure_pending()
+        original_hash = loudness.sha256_file(loud)
+        folder = os.path.join(self.root, ".nexroll-originals")
+        os.makedirs(folder)
+        theirs = os.path.join(folder, f"{self._row(loud_id).id}-Loud.mp4")
+        Path(theirs).write_bytes(b"another database's original")
+
+        result, = self._level(loud_id)
+        self.assertEqual(result["status"], "leveled", result)
+        self.assertEqual(Path(theirs).read_bytes(), b"another database's original")
+        row = self._row(loud_id)
+        self.assertNotEqual(row.original_path, theirs)
+        self.assertEqual(loudness.sha256_file(row.original_path), original_hash)
+
+        result, = self._restore(loud_id)
+        self.assertEqual(result["status"], "restored", result)
+        self.assertEqual(loudness.sha256_file(loud), original_hash)
+        self.assertEqual(os.listdir(folder), [os.path.basename(theirs)])
 
     def test_leveling_again_starts_from_the_original(self):
         # About -17.8 LUFS: inside the target range, so it can be a target.
