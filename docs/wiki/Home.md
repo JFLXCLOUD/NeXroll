@@ -13,6 +13,13 @@
 
 [![Discord](https://img.shields.io/discord/1439077075117150313?label=Discord&logo=discord&logoColor=white)](https://discord.gg/nexroll)
 
+## What's New in v2.6.0
+
+- **Library > Sound Correction evens out preroll volume.** It measures every preroll and levels the ones you pick to the same loudness, so none jumps out before the movie. Only the sound changes, and NeXroll keeps each original so **Restore original** puts it back. See [Sound Correction](Preroll-Library#sound-correction).
+- **Schedules can run on a weekday of the month,** such as the 2nd Sunday of May for Mother's Day or every 2nd Saturday. See [A weekday of the month](Scheduling#a-weekday-of-the-month-mothers-day-the-2nd-saturday).
+- **The schedule form shows when a schedule will run next** as you set its timing, before you save. See [Runs next](Scheduling#runs-next).
+- **The Windows installer runs Python 3.14.11** with current packages, including yt-dlp 2026.12.6.
+
 ## What's New in v2.5.3
 
 - **Returning TV shows get the new season's trailer,** not one from an earlier season, and a trailer downloaded again after **Delete** is really the new video. Until the new season's trailer is out, nothing is downloaded. See [Trailers for a new season](NeX-Up#trailers-for-a-new-season).
