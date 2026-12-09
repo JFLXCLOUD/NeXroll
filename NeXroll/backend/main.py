@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, object_session
 from sqlalchemy import and_, or_, select, func, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from pydantic import BaseModel
@@ -114,6 +114,7 @@ from backend.preroll_files import (
     validate_storage_component,
 )
 from backend import preroll_trash
+from backend import loudness as preroll_loudness
 from backend import dashboard_layout
 from backend import health_summary
 from backend.community_filter import filter_ai_prerolls, is_ai_preroll
@@ -298,6 +299,10 @@ def ensure_schema() -> None:
             # Settings: rebuild the Community index on its own once a week (opt-in)
             if not _sqlite_has_column("settings", "community_auto_refresh"):
                 _sqlite_add_column("settings", "community_auto_refresh BOOLEAN DEFAULT 0")
+
+            # Settings: Library > Sound Correction target in LUFS (NULL = the default)
+            if not _sqlite_has_column("settings", "loudness_target"):
+                _sqlite_add_column("settings", "loudness_target REAL")
             
             from backend.trailer_filters import migrate_trailer_ratings
             with engine.begin() as rating_conn:
@@ -2978,6 +2983,9 @@ def startup_event():
 
     # Automatic updates (Windows installer builds); does nothing unless turned on.
     threading.Thread(target=_auto_update_loop, daemon=True, name="auto-update").start()
+
+    # Library > Sound Correction upkeep (kept originals); measures only once asked.
+    loudness_service.start_worker()
 
     # Community IDs for old Community downloads. Started here, not at import:
     # it reads the local index, which is set up further down the module.
@@ -8997,9 +9005,11 @@ def check_duplicate(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         file_hash = calculate_content_hash(content)
         
-        # Check if a preroll with this hash already exists
-        existing = db.query(models.Preroll).filter(models.Preroll.file_hash == file_hash).first()
-        
+        # Check if a preroll with this hash already exists (a leveled one
+        # matches by its kept original: see Library > Sound Correction)
+        existing = (db.query(models.Preroll).filter(models.Preroll.file_hash == file_hash).first()
+                    or loudness_service.preroll_with_original_hash(db, file_hash))
+
         if existing:
             # Return duplicate info
             return {
@@ -9104,8 +9114,10 @@ def upload_preroll(
     # The value returned by check-duplicate is only an upload optimization hint.
     file_hash = calculate_content_hash(content)
     
-    # Check for duplicates and handle according to duplicate_action
-    existing_duplicate = db.query(models.Preroll).filter(models.Preroll.file_hash == file_hash).first()
+    # Check for duplicates and handle according to duplicate_action. A leveled
+    # preroll (Library > Sound Correction) matches by its kept original.
+    existing_duplicate = (db.query(models.Preroll).filter(models.Preroll.file_hash == file_hash).first()
+                          or loudness_service.preroll_with_original_hash(db, file_hash))
     replacement_duplicate = None
     replacement_original_thumbnail = None
     replacement_cleanup_paths: list[str] = []
@@ -9893,6 +9905,113 @@ def get_preroll_video_info(preroll_id: int, db: Session = Depends(get_db)):
         "error": "Could not retrieve video information"
     }
 
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Library > Sound Correction (issue #55): measure prerolls and level them to one
+# loudness, keeping the originals. The work is in backend/loudness.py; read its
+# docstring before changing how files are replaced.
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _loudness_resolve(path: Optional[str]) -> Optional[str]:
+    if not path:
+        return None
+    return path if os.path.isabs(path) else os.path.join(data_dir, path)
+
+
+def _loudness_playback_block() -> int:
+    """Plex playbacks in their prerolls, which a file swap must wait for."""
+    db = SessionLocal()
+    try:
+        setting = db.query(models.Setting).first()
+        return scheduler.playback_blocks_manual_write(setting) if setting else 0
+    finally:
+        db.close()
+
+
+def _loudness_excluded(preroll) -> Optional[str]:
+    if _is_nexroll_made(preroll):
+        return "NeX-Up trailers and videos NeXroll makes aren't leveled."
+    return None
+
+
+loudness_service = preroll_loudness.LoudnessService(
+    session_factory=SessionLocal,
+    models=models,
+    ffmpeg=lambda: get_ffmpeg_cmd(),
+    ffprobe=lambda: get_ffprobe_cmd(),
+    resolve_path=_loudness_resolve,
+    prerolls_dir=lambda: PREROLLS_DIR,
+    run=_run_subprocess,
+    blocked_by_playback=_loudness_playback_block,
+    excluded_reason=_loudness_excluded,
+    trash=lambda path, metadata: preroll_trash.move_to_trash(path, PREROLLS_DIR, data_dir, metadata=metadata),
+    log=lambda message: _file_log(message),
+    event=lambda level, message: log_event(level, 'user', message, source='loudness'),
+)
+
+
+class LoudnessTargetRequest(BaseModel):
+    target: float
+
+
+class LoudnessPrerollsRequest(BaseModel):
+    preroll_ids: List[int]
+
+
+@app.get("/loudness")
+def get_loudness(measure: bool = Query(True, description="Also measure prerolls without current figures, in the background")):
+    """Every preroll's loudness (NeX-Up trailers and NeXroll-made videos left
+    out), the target, and the measuring and level/restore progress."""
+    if measure:
+        loudness_service.request_measuring()
+    return loudness_service.summary()
+
+
+@app.put("/loudness/target")
+def set_loudness_target(payload: LoudnessTargetRequest):
+    """The loudness prerolls are leveled to, in LUFS (clamped to -31..-14).
+    Already leveled prerolls keep theirs until they are leveled again."""
+    return {"target": loudness_service.set_target(payload.target)}
+
+
+@app.post("/loudness/level")
+def start_loudness_level(payload: LoudnessPrerollsRequest):
+    """Level these prerolls to the target, in the background. ``started`` is
+    false while another level or restore is running."""
+    if not payload.preroll_ids:
+        raise HTTPException(status_code=400, detail="Choose at least one preroll")
+    return loudness_service.start_job("level", payload.preroll_ids)
+
+
+@app.post("/loudness/restore")
+def start_loudness_restore(payload: LoudnessPrerollsRequest):
+    """Put back the original sound of these leveled prerolls, in the background."""
+    if not payload.preroll_ids:
+        raise HTTPException(status_code=400, detail="Choose at least one preroll")
+    return loudness_service.start_job("restore", payload.preroll_ids)
+
+
+@app.get("/loudness/job")
+def get_loudness_job():
+    """Progress of the current or last level/restore run."""
+    return loudness_service.job_status()
+
+
+@app.post("/loudness/job/cancel")
+def cancel_loudness_job():
+    """Stop after the file being worked on (a file waiting for Plex is left as it was)."""
+    return loudness_service.cancel_job()
+
+
+@app.get("/loudness/prerolls/{preroll_id}")
+def get_preroll_loudness(preroll_id: int, measure: bool = Query(False, description="Measure it now if it has no current figures")):
+    """One preroll's loudness, for the edit dialog."""
+    item = loudness_service.measure_preroll(preroll_id) if measure else loudness_service.item(preroll_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Preroll not found")
+    return item
+
+
 @app.get("/prerolls")
 def get_prerolls(db: Session = Depends(get_db), category_id: str = "", tags: str = "", search: str = ""):
     # Base query
@@ -10462,8 +10581,13 @@ def _community_match_for(matcher: community_match.Matcher, preroll, servers: tup
     install's one server type (``servers``, from _connected_platforms)."""
     path = preroll.path or ""
     size = None
+    # A leveled preroll (Library > Sound Correction) is the Community file it was
+    # downloaded as; only its audio changed. Match by the kept original's size.
+    session = object_session(preroll)
+    if session is not None and getattr(preroll, "id", None):
+        size = loudness_service.original_size(session, preroll.id)
     try:
-        if path and os.path.isfile(path):
+        if not size and path and os.path.isfile(path):
             size = os.path.getsize(path)
     except OSError:
         size = None
@@ -31932,8 +32056,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 _APP_ROUTES = frozenset({
     "community-prerolls", "community-prerolls/browse", "community-prerolls/search",
     "connect", "dashboard", "library",
-    "library/add", "library/categories", "library/scaling",
-    "library/trash", "nexup", "nexup/generator",
+    "library/add", "library/categories", "library/sound-correction",
+    "library/scaling", "library/trash", "nexup", "nexup/generator",
     "nexup/settings", "nexup/trailers", "nexup/upcoming",
     "schedules", "schedules/builder", "schedules/calendar",
     "schedules/conflicts", "schedules/create", "schedules/library",

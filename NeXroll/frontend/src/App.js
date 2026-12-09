@@ -42,6 +42,8 @@ import ToastHost from './components/Toast';
 import NexUpApprovedPages from './components/NexUpApprovedPages';
 import { PlexPathCheck, FindPlexFolder, PlexFolderPicker, StatusIcon, statusText } from './components/PlexPathTools';
 import PluginPlayback from './components/PluginPlayback';
+import LoudnessPage from './components/LoudnessPage';
+import PrerollLoudnessPanel from './components/PrerollLoudnessPanel';
 import { captureDynamicPrerollFrame, drawThemeBackdropFrame, fontStackFor, prepareDynamicPrerollOptions, recordDynamicPrerollAnimation } from './utils/dynamicPrerollMotion';
 import { validateSequence, sequenceProblems, stringifySequence, sanitizeSequence, parseSequence, cloneSequenceWithIds, estimatePrerollCount, sequenceHasUnsavedChanges } from './utils/sequenceValidator';
 import { isUncategorized, prerollCategoryLabels, prerollInCategory } from './utils/prerollCategories';
@@ -93,7 +95,7 @@ import {
     Youtube, Globe, Key, Rocket, FileUp, ArrowRight, HardDrive, ListChecks, Unlink, LinkIcon, ExternalLink,
     Tv, ClipboardList, Info, RotateCw, LayoutDashboard, BarChart3, PieChart as PieChartIcon, TrendingUp, Server, Timer, ArrowUp, ArrowDown,
     Database, Archive, Shield, UserPlus, Users, LayoutGrid, List, Layers, Terminal, AlertCircle, Filter, HelpCircle, MoreVertical,
-    Music, Wand2, GitCompare, Square, Plug, GripVertical, Maximize2, Copy, GitBranch
+    Music, Wand2, GitCompare, Square, Plug, GripVertical, Maximize2, Copy, GitBranch, Volume2
   } from 'lucide-react';
 
 // The Flow view's canvas library only loads when someone switches to it.
@@ -273,6 +275,7 @@ const WIKI_PAGES = {
   'library/add':          'Preroll-Library#adding-prerolls',
   'library/categories':   'Preroll-Library#categories',
   'library/scaling':      'Preroll-Library#video-scaling',
+  'library/sound-correction': 'Preroll-Library#sound-correction',
   'library/trash':        'Preroll-Library#trash',
   'schedules':            'Scheduling',
   'schedules/create':     'Scheduling#creating-a-schedule',
@@ -8831,6 +8834,17 @@ const DashboardTiles = {
     if (activeTab === 'library/scaling') {
       return renderDashboardVideoScaling();
     }
+    if (activeTab === 'library/sound-correction') {
+      return (
+        <LoudnessPage
+          apiUrl={apiUrl}
+          prerolls={prerolls}
+          categories={categories}
+          showConfirm={showConfirm}
+          onLibraryChanged={fetchData}
+        />
+      );
+    }
     if (activeTab === 'library/trash') {
       return renderPrerollTrash();
     }
@@ -8848,6 +8862,7 @@ const DashboardTiles = {
     'library/add':      { icon: Upload, section: 'Library', title: 'Add Prerolls', desc: 'Upload new video files or index an existing folder without moving its contents.' },
     'library/categories': { icon: Folder, section: 'Library', title: 'Categories', desc: 'Organize prerolls into reusable groups for schedules and playback.' },
     'library/scaling':  { icon: Video, section: 'Library', title: 'Video Scaling', desc: 'Review resolution and create streaming-friendly versions of oversized prerolls.' },
+    'library/sound-correction': { icon: Volume2, section: 'Library', title: 'Sound Correction', desc: 'See how loud each preroll is and level them so none jumps out before the movie.' },
     'library/trash':    { icon: Archive, section: 'Library', title: 'Trash', desc: 'Restore deleted preroll files or remove them permanently from disk.' },
     'schedules':        { icon: Calendar, section: 'Schedules / Command Center', title: 'My Schedules', desc: 'See what is running, what happens next, and what needs attention.' },
     'schedules/create': { icon: PlusCircle, section: 'Schedules / Command Center', title: 'Create Schedule', desc: 'A guided setup that keeps advanced power visible without making the first step intimidating.' },
@@ -38728,6 +38743,15 @@ const DashboardTiles = {
                  </div>
                )}
              </div>
+           )}
+
+           {editingPreroll && (
+             <PrerollLoudnessPanel
+               apiUrl={apiUrl}
+               prerollId={editingPreroll.id}
+               onChanged={fetchData}
+               onOpenPage={() => { setEditingPreroll(null); setEditForm({ display_name: '', new_filename: '', tags: '', category_id: '', category_ids: [], description: '', exclude_from_matching: false }); setActiveTab('library/sound-correction'); }}
+             />
            )}
 
            {editingPreroll.filename && (

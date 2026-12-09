@@ -18,9 +18,10 @@ from typing import Optional
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import object_session, sessionmaker
 
 from backend import community_match as cm
+from backend import loudness as preroll_loudness
 from backend import models
 from tests.test_trailer_filters import main_ast
 
@@ -288,7 +289,10 @@ def env(tmp_path):
         community_match=cm, Query=None, Depends=None, Session=object, get_db=None,
         _community_matcher=lambda: MATCHER, _file_log=lambda *a, **k: None, log_event=lambda *a, **k: None,
         _run_subprocess=run, get_ffprobe_cmd=lambda: "ffprobe", _sqlite_has_column=lambda *a: True,
-        SessionLocal=make, _match_job_gate=threading.Lock(),
+        SessionLocal=make, _match_job_gate=threading.Lock(), object_session=object_session,
+        loudness_service=preroll_loudness.LoudnessService(
+            session_factory=make, models=models, ffmpeg=lambda: None, ffprobe=lambda: None,
+            resolve_path=lambda path: path, prerolls_dir=lambda: str(tmp_path)),
         _match_job={"running": False, "phase": "idle", "rematch": False, "total": 0, "checked": 0, "matched": 0,
                     "needs_review": 0, "skipped": 0, "current": "", "result": None, "error": None, "finished_at": None},
     )
@@ -355,6 +359,17 @@ def test_size_and_length_come_from_the_file_when_the_row_has_none(env):
     preroll = add(env, "St. Patrick Day Uni.mp4", write=b"x" * 10)
     assert env["_community_match_for"](MATCHER, preroll)["how"] == "title_length"
     assert env["probes"] == [preroll.path]
+
+
+def test_a_leveled_preroll_matches_by_its_original_size(env):
+    # Library > Loudness changed only the sound: the file's size is its own,
+    # the Community file's size is the original's that NeXroll kept.
+    preroll = add(env, "PlexFiction.mp4", duration=20.0, size=1000, write=b"x" * 1000)
+    assert env["_community_match_for"](MATCHER, preroll)["how"] is None
+    env["db"].add(models.PrerollLoudness(preroll_id=preroll.id, file_path=preroll.path, original_path="kept.mp4",
+                                         original_size=31_000_001))
+    env["db"].commit()
+    assert env["_community_match_for"](MATCHER, preroll)["how"] == "file"
 
 
 def test_auto_match_links_suggests_and_refuses_nexroll_files(env):

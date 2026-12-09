@@ -2,7 +2,7 @@
 from backend import models
 
 PAGES = frozenset((
-    'dashboard', 'library', 'library/add', 'library/categories', 'library/scaling', 'library/trash',
+    'dashboard', 'library', 'library/add', 'library/categories', 'library/scaling', 'library/sound-correction', 'library/trash',
     'schedules', 'schedules/create', 'schedules/calendar', 'schedules/builder', 'schedules/library', 'schedules/conflicts',
     'nexup', 'nexup/upcoming', 'nexup/trailers', 'nexup/library', 'nexup/generator', 'nexup/settings',
     'connect', 'community-prerolls/browse', 'community-prerolls/search',

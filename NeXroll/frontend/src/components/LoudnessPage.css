@@ -1,0 +1,410 @@
+/* Library > Sound Correction and the edit dialog's Sound Correction box. Theme variables only. */
+
+.nx-loudness { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-loudness .card { margin: 0; }
+
+.nx-loudness-loading,
+.nx-loudness-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 2.5rem 1rem;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.nx-loudness-empty { flex-direction: column; }
+.nx-loudness-empty svg { opacity: 0.5; }
+.nx-loudness-empty strong { color: var(--text-color); font-size: 15px; }
+.nx-loudness-empty p { margin: 0; font-size: 13px; }
+
+.nx-loudness-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  background: color-mix(in srgb, var(--nx-sec-library) 8%, var(--card-bg));
+  border: 1px solid color-mix(in srgb, var(--nx-sec-library) 22%, transparent);
+}
+.nx-loudness-intro-icon { color: var(--nx-sec-library); flex-shrink: 0; align-self: flex-start; margin-top: 2px; }
+.nx-loudness-intro-text { flex: 1 1 360px; min-width: 0; }
+.nx-loudness-intro-text strong { color: var(--text-color); font-size: 14px; }
+.nx-loudness-intro-text p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+.nx-loudness-target { display: flex; flex-direction: column; gap: 4px; flex: 0 1 220px; }
+.nx-loudness-target span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.nx-loudness-target select { width: 100%; }
+
+.nx-loudness-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-color);
+}
+.nx-loudness-alert > svg { flex-shrink: 0; margin-top: 2px; }
+.nx-loudness-alert > span { flex: 1; min-width: 0; }
+.nx-loudness-alert.is-warning {
+  background: color-mix(in srgb, var(--warning-color) 10%, var(--card-bg));
+  border: 1px solid color-mix(in srgb, var(--warning-color) 35%, transparent);
+}
+.nx-loudness-alert.is-warning > svg { color: var(--warning-color); }
+.nx-loudness-alert.is-error {
+  background: color-mix(in srgb, var(--error-color) 8%, var(--card-bg));
+  border: 1px solid color-mix(in srgb, var(--error-color) 30%, transparent);
+}
+.nx-loudness-alert.is-error > svg { color: var(--error-color); }
+.nx-loudness-icon-button {
+  background: none;
+  border: none;
+  padding: 2px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  line-height: 0;
+}
+.nx-loudness-icon-button:hover { color: var(--text-color); }
+
+.nx-loudness-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.nx-loudness-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-color);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.nx-loudness-stat strong { font-size: 22px; line-height: 1.2; }
+.nx-loudness-stat span { font-size: 12px; color: var(--text-secondary); }
+.nx-loudness-stat:hover { border-color: color-mix(in srgb, var(--nx-sec-library) 45%, var(--border-color)); }
+.nx-loudness-stat.is-active {
+  border-color: var(--nx-sec-library);
+  background: color-mix(in srgb, var(--nx-sec-library) 10%, var(--card-bg));
+}
+.nx-loudness-stat.is-loud strong,
+.nx-loudness-stat.is-off strong { color: color-mix(in srgb, var(--warning-color) 80%, var(--text-color)); }
+.nx-loudness-stat.is-quiet strong { color: color-mix(in srgb, var(--nx-sec-connect) 80%, var(--text-color)); }
+.nx-loudness-stat.is-ok strong { color: color-mix(in srgb, var(--success-color) 80%, var(--text-color)); }
+.nx-loudness-stat.is-leveled strong { color: var(--nx-sec-library); }
+
+.nx-loudness-measuring {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+.nx-loudness-measuring span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.nx-loudness-job {
+  background: color-mix(in srgb, var(--nx-sec-connect) 7%, var(--card-bg));
+  border: 1px solid color-mix(in srgb, var(--nx-sec-connect) 28%, transparent);
+}
+.nx-loudness-job-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.nx-loudness-job-head > svg { color: var(--nx-sec-connect); }
+.nx-loudness-job-head strong { color: var(--text-color); font-size: 14px; }
+.nx-loudness-job-current {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-loudness-progress {
+  margin-top: 10px;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--nx-sec-connect) 18%, transparent);
+  overflow: hidden;
+}
+.nx-loudness-progress span { display: block; height: 100%; background: var(--nx-sec-connect); transition: width 0.3s ease; }
+.nx-loudness-job-note { margin: 8px 0 0; font-size: 13px; color: var(--text-color); }
+
+/* The leveling animation (SoundLevelWave.js draws the canvas with the theme's colors). */
+.nx-sound-wave {
+  position: relative;
+  margin-top: 10px;
+  height: 96px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-color) 5%, var(--card-bg));
+  border: 1px solid color-mix(in srgb, var(--nx-sec-connect) 22%, var(--border-color));
+}
+.nx-sound-wave.is-compact { height: 64px; margin-top: 8px; }
+.nx-sound-wave-canvas { display: block; width: 100%; height: 100%; }
+.nx-sound-wave-label {
+  position: absolute;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--card-bg) 82%, transparent);
+  pointer-events: none;
+}
+.nx-sound-wave-label.is-left { left: 8px; color: color-mix(in srgb, var(--success-color) 75%, var(--text-color)); }
+.nx-sound-wave-label.is-right { right: 8px; color: var(--text-secondary); }
+.nx-sound-wave.is-paused .nx-sound-wave-canvas { opacity: 0.55; }
+.nx-loudness-job-problems {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.nx-loudness-job-problems li { font-size: 13px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.nx-loudness-job-problems li strong { color: var(--text-color); margin-right: 4px; }
+.nx-loudness-job-problems li.is-failed strong { color: color-mix(in srgb, var(--error-color) 75%, var(--text-color)); }
+
+.nx-loudness-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-loudness-toolbar select { width: auto; min-width: 0; flex: 0 1 auto; }
+.nx-loudness-toolbar-spacer { flex: 1 1 0; }
+.nx-loudness-search { position: relative; flex: 1 1 220px; min-width: 160px; }
+.nx-loudness-search svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+.nx-loudness-search input { width: 100%; padding-left: 30px; }
+
+/* Selection bar: its checkbox lines up with the rows' (same border and padding). */
+.nx-loudness-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-color);
+}
+.nx-loudness-bulk .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.nx-loudness-selectall {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-color);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nx-loudness-selectall input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.nx-loudness-selected-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.nx-loudness-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--nx-sec-library);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.nx-loudness .button.nx-loudness-small,
+.nx-edit-preroll-loudness .button.nx-loudness-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  min-height: 0;
+}
+
+.nx-loudness-table { display: flex; flex-direction: column; gap: 6px; }
+.nx-loudness-head,
+.nx-loudness-row {
+  display: grid;
+  grid-template-columns: 22px minmax(150px, 1.5fr) minmax(140px, 1.3fr) minmax(130px, 0.9fr) minmax(120px, 0.8fr) 164px;
+  align-items: center;
+  gap: 6px 14px;
+}
+.nx-loudness-head {
+  padding: 0 14px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+.nx-loudness-row { padding: 10px 14px; border: 1px solid var(--border-color); }
+.nx-loudness-row.is-selected {
+  border-color: var(--nx-sec-library);
+  background: color-mix(in srgb, var(--nx-sec-library) 7%, var(--card-bg));
+}
+.nx-loudness-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.nx-loudness-name { display: flex; flex-direction: column; min-width: 0; }
+.nx-loudness-name strong {
+  font-size: 13px;
+  color: var(--text-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-loudness-name span,
+.nx-loudness-value span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.nx-loudness-value { display: flex; flex-direction: column; min-width: 0; }
+.nx-loudness-value strong { font-size: 13px; color: var(--text-color); font-variant-numeric: tabular-nums; }
+
+.nx-loudness-meter {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-secondary) 16%, transparent);
+}
+.nx-loudness-meter-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--success-color) 35%, transparent);
+}
+.nx-loudness-meter-target {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: color-mix(in srgb, var(--success-color) 75%, var(--text-color));
+}
+.nx-loudness-meter-dot,
+.nx-loudness-meter-was {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+}
+.nx-loudness-meter-dot {
+  background: var(--text-secondary);
+  border: 2px solid var(--card-bg);
+  /* A leveled preroll's dot glides to its new loudness when the results land. */
+  transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.9s ease;
+}
+.nx-loudness-meter-dot.is-loud { background: var(--warning-color); }
+.nx-loudness-meter-dot.is-quiet { background: var(--nx-sec-connect); }
+.nx-loudness-meter-dot.is-ok { background: var(--success-color); }
+.nx-loudness-meter-was { border: 2px dashed var(--text-secondary); opacity: 0.7; }
+
+.nx-loudness-status { display: flex; flex-wrap: wrap; gap: 4px; }
+.nx-loudness-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 14%, transparent);
+}
+.nx-loudness-chip.is-loud { color: color-mix(in srgb, var(--warning-color) 70%, var(--text-color)); background: color-mix(in srgb, var(--warning-color) 16%, transparent); }
+.nx-loudness-chip.is-quiet { color: color-mix(in srgb, var(--nx-sec-connect) 70%, var(--text-color)); background: color-mix(in srgb, var(--nx-sec-connect) 16%, transparent); }
+.nx-loudness-chip.is-ok { color: color-mix(in srgb, var(--success-color) 70%, var(--text-color)); background: color-mix(in srgb, var(--success-color) 16%, transparent); }
+.nx-loudness-chip.is-error,
+.nx-loudness-chip.is-missing { color: color-mix(in srgb, var(--error-color) 70%, var(--text-color)); background: color-mix(in srgb, var(--error-color) 14%, transparent); }
+.nx-loudness-chip.is-leveled { color: var(--nx-sec-library); background: color-mix(in srgb, var(--nx-sec-library) 14%, transparent); }
+
+.nx-loudness-actions { display: flex; justify-content: flex-end; gap: 6px; }
+/* One width for Level and Restore, so both edges line up down the list. */
+.nx-loudness .nx-loudness-actions .button.nx-loudness-small { width: 76px; justify-content: center; }
+@media (prefers-reduced-motion: reduce) {
+  .nx-loudness-meter-dot { transition: none; }
+}
+.nx-loudness-note {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.nx-loudness-footnote { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+
+@media (max-width: 900px) {
+  .nx-loudness-head { display: none; }
+  .nx-loudness-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "check name status"
+      "check meter meter"
+      "check value actions"
+      "check note note";
+  }
+  .nx-loudness-row > input[type="checkbox"] { grid-area: check; align-self: start; margin-top: 2px; }
+  .nx-loudness-name { grid-area: name; }
+  .nx-loudness-meter { grid-area: meter; margin: 6px 0 4px; }
+  .nx-loudness-value { grid-area: value; }
+  .nx-loudness-status { grid-area: status; justify-content: flex-end; }
+  .nx-loudness-actions { grid-area: actions; }
+  .nx-loudness-note { grid-area: note; }
+  .nx-loudness-toolbar-spacer { display: none; }
+  .nx-loudness-toolbar select { flex: 1 1 140px; }
+  .nx-loudness-bulk .button { flex: 1 1 auto; }
+  .nx-sound-wave { height: 76px; }
+}
+
+/* Edit dialog */
+.nx-edit-preroll-loudness {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--nx-sec-library) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--nx-sec-library) 20%, transparent);
+}
+.nx-edit-loudness-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.nx-edit-loudness-head svg { color: var(--nx-sec-library); }
+.nx-edit-loudness-head strong { color: var(--text-color); }
+.nx-edit-loudness-link {
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--nx-sec-library);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.nx-edit-loudness-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--text-color);
+}
+.nx-edit-loudness-muted { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 13px; }
+.nx-edit-loudness-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.nx-edit-loudness-note { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.nx-edit-loudness-note.is-error { color: color-mix(in srgb, var(--error-color) 80%, var(--text-color)); }

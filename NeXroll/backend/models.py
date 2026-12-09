@@ -519,6 +519,10 @@ class Setting(Base):
     # Ignored conflicts (JSON array of pair keys like ["3-7", "1-5"])
     ignored_conflicts = Column(String, nullable=True)
 
+    # Library > Sound Correction: the integrated loudness prerolls are leveled to, in
+    # LUFS (None = loudness.DEFAULT_TARGET).
+    loudness_target = Column(Float, nullable=True)
+
     def get_json_value(self, key):
         """Get a JSON value from a column"""
         try:
@@ -626,6 +630,42 @@ class ComingSoonExclusion(Base):
     created_at = Column(DateTime, default=utcnow)
 
 
+class PrerollLoudness(Base):
+    """Library > Sound Correction: one preroll's measured loudness and, once leveled,
+    the original NeXroll kept. See loudness.py.
+
+    Its own table rather than columns on prerolls, so nothing here changes the
+    Library for installs that never use it. preroll_id has no foreign key:
+    deleting a preroll sets it to NULL (the listener below) and the loudness
+    upkeep moves a kept original to the Trash. file_path, file_size and
+    file_mtime describe the file the numbers belong to; a file that changed is
+    measured again, and a leveled file that changed gives up its original."""
+    __tablename__ = "preroll_loudness"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    preroll_id = Column(Integer, nullable=True, index=True)
+    file_path = Column(String, nullable=True)
+    file_size = Column(Integer, nullable=True)
+    file_mtime = Column(Float, nullable=True)
+    lufs = Column(Float, nullable=True)  # integrated loudness, LUFS
+    peak = Column(Float, nullable=True)  # true peak, dBTP
+    lra = Column(Float, nullable=True)  # loudness range, LU
+    silent = Column(Boolean, default=False)
+    error = Column(String, nullable=True)  # why it couldn't be measured
+    measured_at = Column(DateTime, nullable=True)
+    # Set while the file is leveled: the kept original and what it measured.
+    original_path = Column(String, nullable=True)
+    original_size = Column(Integer, nullable=True)
+    original_hash = Column(String, nullable=True)
+    original_lufs = Column(Float, nullable=True)
+    original_peak = Column(Float, nullable=True)
+    leveled_at = Column(DateTime, nullable=True)
+    leveled_hash = Column(String, nullable=True)  # SHA-256 of the file NeXroll wrote
+    target_lufs = Column(Float, nullable=True)
+    gain_db = Column(Float, nullable=True)
+    limited = Column(Boolean, default=False)  # peaks allowed less than the target asked
+
+
 class Session(Base):
     """User sessions for web UI authentication"""
     __tablename__ = "sessions"
@@ -691,4 +731,31 @@ def _forget_filler_preroll(mapper, connection, target):
     except Exception:
         # A database restored from an older release lacks the column until the
         # restart that follows a restore migrates it; the delete must still work.
+        pass
+
+
+@event.listens_for(Preroll, "after_delete")
+def _release_preroll_loudness(mapper, connection, target):
+    """A deleted preroll's loudness record lets go of it.
+
+    Without a kept original the record goes. With one, preroll_id becomes NULL
+    and the loudness upkeep moves the original to the Trash: a file operation
+    has no place inside this flush, and SQLite can hand the deleted id to the
+    next new preroll, which must not inherit someone else's original.
+    """
+    table = PrerollLoudness.__table__
+    try:
+        connection.execute(
+            table.delete()
+            .where(table.c.preroll_id == target.id)
+            .where(table.c.original_path.is_(None))
+        )
+        connection.execute(
+            table.update()
+            .where(table.c.preroll_id == target.id)
+            .values(preroll_id=None, file_path=target.path)
+        )
+    except Exception:
+        # A database restored from an older release lacks the table until the
+        # restart that follows a restore creates it; the delete must still work.
         pass

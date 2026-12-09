@@ -7,7 +7,7 @@ import {
   Globe, ArrowRight, HardDrive, Key, FileText, Users, Download, Info, FolderTree,
   Github, Heart, Archive, Star,
   ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, X, Search, CornerDownLeft, ArrowUpCircle,
-  Clapperboard,
+  Clapperboard, Volume2,
 } from 'lucide-react';
 import { matchMovieQuote } from '../utils/easterEggs';
 
@@ -50,6 +50,7 @@ const NAV = [
       { id: 'library/add', label: 'Add Prerolls', icon: Upload },
       { id: 'library/categories', label: 'Categories', icon: FolderTree },
       { id: 'library/scaling', label: 'Video Scaling', icon: Video },
+      { id: 'library/sound-correction', label: 'Sound Correction', icon: Volume2 },
       { id: 'library/trash', label: 'Trash', icon: Archive },
     ],
   },
@@ -129,6 +130,7 @@ const KEYWORDS = {
   'library/add': 'upload import add new preroll video file folder',
   'library/categories': 'category tag organize group folders',
   'library/scaling': 'resolution scale transcode 1080 720 quality video size',
+  'library/sound-correction': 'sound correction volume loud quiet level normalize normalise loudness lufs audio',
   'library/trash': 'trash deleted removed restore recover undo bin recycle file',
   'schedules': 'schedule automation rules calendar active',
   'schedules/create': 'new schedule add create wizard daily weekly monthly holiday yearly',
