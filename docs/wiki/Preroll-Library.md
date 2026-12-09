@@ -96,6 +96,47 @@ Select the ones you want and create streaming-friendly versions. The original is
 
 ---
 
+## Sound Correction
+
+Open **Library → Sound Correction**.
+
+Prerolls come from many places, so one can be much louder than the next: a studio logo mastered loud, a fan-made intro recorded quiet. This page shows how loud each preroll is and can level them all to the same loudness, so none jumps out before the movie.
+
+The first time you open the page, NeXroll measures every preroll in the background (a few seconds each). Each one is then shown against the **Target loudness**:
+
+- **Too loud** or **Too quiet**: more than 1 LU away from the target.
+- **On target**: within 1 LU.
+- **No sound**: the file has a silent soundtrack, so there is nothing to level.
+
+Loudness is measured in LUFS, the scale streaming services and broadcasters use. **-24 LUFS** is the default and suits most libraries: it is the US TV loudness standard and within the range most movies play at, while many prerolls found online are mastered near -14. Choose a louder or quieter target from the list if your movies play noticeably louder or quieter than your prerolls after leveling.
+
+### Leveling
+
+Tick prerolls (or use **Select all**, or **Select all off target**) and click **Level selected**, or use **Level** on a single row. The preroll's edit dialog has the same buttons in its **Sound Correction** box.
+
+- Only the sound changes. The picture is copied as it is; the soundtrack is re-encoded at the same or a higher bitrate.
+- NeXroll keeps the original file in a hidden `.nexroll-originals` folder inside your preroll folder, so leveling takes as much extra disk space as the prerolls you level. **Restore original** puts the original back byte for byte.
+- A quiet preroll is turned up only as far as its peaks allow (true peak at or below -2 dBTP), so a few stay a little under the target. The page says so on their row.
+- If a movie is playing its prerolls, the file is swapped once they have finished.
+- Changing the target doesn't touch prerolls you already leveled. **Level** levels them again from the original, so the sound is never processed twice.
+
+Plex, Jellyfin and Emby play the leveled file from the same path; there is nothing to change on the server.
+
+### What isn't leveled
+
+- NeX-Up trailers and the videos NeXroll makes (Coming Soon lists and other generated prerolls) aren't listed.
+- Prerolls in a folder you indexed in place are listed but never changed, because NeXroll doesn't change files outside its own preroll folder.
+- Only MP4, M4V, MOV, MKV and TS files can be leveled. Other formats (AVI, WMV and so on) are measured but not changed.
+- Measuring and leveling need ffmpeg. The page says so if it isn't installed.
+
+### Keeping track of the originals
+
+- Removing a leveled preroll moves its kept original to the Trash as "*name* (original sound)", where you can restore it for the usual time.
+- If something outside NeXroll replaces a leveled file, NeXroll measures the new file and moves the old original to the Trash too, since restoring it would undo that change.
+- **Refresh Library** never imports the `.nexroll-originals` folder, and uploading the original file again is still recognized as a duplicate.
+
+---
+
 ## Trash
 
 Open **Library → Trash**.
