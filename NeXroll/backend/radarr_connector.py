@@ -722,6 +722,10 @@ def search_youtube_trailers(query: str, limit: int = 3, search_pool: int = 10) -
         # Skip obvious non-trailers (full movies, long reviews/reactions).
         if dur and dur > 600:
             continue
+        # Skip YouTube Shorts: vertical 480p clips that make poor prerolls
+        # (issue #59). A flat search marks them by their /shorts/ URL.
+        if '/shorts/' in str(e.get('url') or e.get('webpage_url') or ''):
+            continue
         tl = title.lower()
         score = 0
         if 'trailer' in tl:
@@ -856,6 +860,58 @@ def free_trailer_stem(folder, stem: str, suffixes=()) -> str:
     return stem
 
 
+# yt-dlp format strings for NeX-Up's "Video quality" setting.
+#
+# Up to 1080p, PREFER H.264 (avc1) video + AAC (mp4a) audio. Plex prerolls must
+# DIRECT-PLAY (Plex never transcodes a preroll), and yt-dlp's default
+# "bestvideo" at 1080p is usually VP9 — which many Plex clients can't
+# direct-play, so VP9 trailers get silently skipped in a sequence while the
+# H.264 dynamic/category prerolls play. Each entry then falls back to the
+# codec-agnostic selection so a video that only offers VP9/AV1 still downloads.
+#
+# YouTube never serves H.264 above 1080p: 1440p and 2160p exist only as VP9 or
+# AV1. So "H.264 first" can't be the first choice for 4K / Best — it always
+# matched the 1080p H.264 stream and 4K was never picked (issue #59). Those
+# two try the higher resolutions first, SDR VP9 before AV1 / HDR (wider Plex
+# client support, and an HDR preroll looks washed out on an SDR screen), and
+# only then fall back to the H.264-first 1080p chain.
+_UHD = '[height>1080][height<=2160]'
+_ABOVE_HD = '[height>1080]'
+
+
+def _above_hd_first(height_filter: str) -> str:
+    return '/'.join([
+        f'bestvideo{height_filter}[vcodec!^=av01][dynamic_range=SDR]+bestaudio[acodec^=mp4a]',
+        f'bestvideo{height_filter}[vcodec!^=av01][dynamic_range=SDR]+bestaudio',
+        f'bestvideo{height_filter}+bestaudio[acodec^=mp4a]',
+        f'bestvideo{height_filter}+bestaudio',
+    ])
+
+
+QUALITY_FORMATS = {
+    '720':  'bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best/bestvideo+bestaudio/b',
+    '1080': 'bestvideo[vcodec^=avc1][height<=1080]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best/bestvideo+bestaudio/b',
+    '4k':   _above_hd_first(_UHD) + '/' + 'bestvideo[vcodec^=avc1][height<=2160]+bestaudio[acodec^=mp4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best/bestvideo+bestaudio/b',
+    'best': _above_hd_first(_ABOVE_HD) + '/' + 'bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo+bestaudio/best/b',
+}
+
+# The settings page stores 4K as '2160' (and older builds / other callers have
+# used '1080p', '4K', ...). Anything not in QUALITY_FORMATS used to fall back to
+# 1080p silently, so choosing "4K" never asked yt-dlp for 4K at all (issue #59).
+_QUALITY_ALIASES = {
+    '720': '720', '720p': '720',
+    '1080': '1080', '1080p': '1080', 'fhd': '1080',
+    '4k': '4k', '2160': '4k', '2160p': '4k', 'uhd': '4k',
+    'best': 'best', 'best available': 'best', 'max': 'best',
+}
+
+
+def normalize_quality(quality) -> str:
+    """Map a stored quality setting to a QUALITY_FORMATS key ('1080' if unknown)."""
+    key = str(quality or '').strip().lower()
+    return _QUALITY_ALIASES.get(key, '1080')
+
+
 class TrailerDownloader:
     """Handles downloading trailers using yt-dlp with TMDB source discovery and browser cookie support"""
     
@@ -873,7 +929,7 @@ class TrailerDownloader:
         # Default storage path (for backward compatibility)
         self.storage_path = self.base_storage_path
         
-        self.quality = quality
+        self.quality = normalize_quality(quality)
         self.max_duration = max_duration  # Max trailer duration in seconds (0 = no limit)
         # NeX-Up > Settings > Trailer language, and what to do without one.
         self.language = trailer_language.normalize_language(language)
@@ -882,20 +938,7 @@ class TrailerDownloader:
         self.cookie_browser = cookie_browser  # 'chrome', 'firefox', 'edge', 'brave', 'auto'
         self.tmdb = TMDBTrailerFetcher(tmdb_api_key=tmdb_api_key)
         
-        # Quality format mapping.
-        # PREFER H.264 (avc1) video + AAC (mp4a) audio first. Plex prerolls must
-        # DIRECT-PLAY (Plex never transcodes a preroll), and yt-dlp's default
-        # "bestvideo" at 1080p is usually VP9 — which many Plex clients can't
-        # direct-play, so VP9 trailers get silently skipped in a sequence while
-        # the H.264 dynamic/category prerolls play. Each entry then falls back to
-        # the old codec-agnostic selection so a video that only offers VP9/AV1
-        # still downloads (it just may not direct-play on every client).
-        self.quality_formats = {
-            '720':  'bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best/bestvideo+bestaudio/b',
-            '1080': 'bestvideo[vcodec^=avc1][height<=1080]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best/bestvideo+bestaudio/b',
-            '4k':   'bestvideo[vcodec^=avc1][height<=2160]+bestaudio[acodec^=mp4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best/bestvideo+bestaudio/b',
-            'best': 'bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo+bestaudio/best/b'
-        }
+        self.quality_formats = QUALITY_FORMATS
         
         # Detect available browser for cookies
         self._detected_browser = None
