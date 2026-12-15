@@ -1,5 +1,22 @@
 ﻿# Changelog
 
+## [2.6.1] - 12-15-2026
+
+> One NeX-Up fix: the 4K and Best available trailer quality settings download 4K trailers instead of stopping at 1080p.
+
+### Upgrading
+
+- **Windows: Settings > System > Install Update** installs 2.6.1, or run the installer over your existing install.
+- **No plugin update is needed.** No settings or database changes.
+
+### Changed
+
+- **The Windows installer includes yt-dlp 2026.12.12** (2.6.0 had 2026.12.6).
+
+### Fixed
+
+- [#59](https://github.com/JFLXCLOUD/NeXroll/issues/59): **NeX-Up's 4K and Best available quality download 4K trailers** when YouTube has them; they stopped at 1080p. Above 1080p YouTube's trailers are VP9 video, which some Plex players can't play as a preroll.
+
 ## [2.6.0] - 12-09-2026
 
 > Sound Correction evens out preroll volume, and schedules can run on a weekday of the month, such as the 2nd Sunday of May for Mother's Day, with a preview of when they run next.
