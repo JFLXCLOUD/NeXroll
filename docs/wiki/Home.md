@@ -13,6 +13,11 @@
 
 [![Discord](https://img.shields.io/discord/1439077075117150313?label=Discord&logo=discord&logoColor=white)](https://discord.gg/nexroll)
 
+## What's New in v2.6.1
+
+- **NeX-Up's 4K and Best available quality download 4K trailers** when YouTube has them; they stopped at 1080p. Above 1080p YouTube's trailers are VP9 video, which some Plex players can't play as a preroll, so try one on your players first. See [Quality Settings](NeX-Up#quality-settings).
+- **The Windows installer includes yt-dlp 2026.12.12.**
+
 ## What's New in v2.6.0
 
 - **Library > Sound Correction evens out preroll volume.** It measures every preroll and levels the ones you pick to the same loudness, so none jumps out before the movie. Only the sound changes, and NeXroll keeps each original so **Restore original** puts it back. See [Sound Correction](Preroll-Library#sound-correction).
