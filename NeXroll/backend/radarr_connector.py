@@ -856,6 +856,39 @@ def free_trailer_stem(folder, stem: str, suffixes=()) -> str:
     return stem
 
 
+# NeX-Up > Settings > Video quality. The page saves '2160' for 4K (since
+# 2.2.0); older installs saved '4k'. The downloader only knew '4k', so a 4K
+# choice made on the current page fell back to 1080p (issue #59).
+TRAILER_QUALITIES = ('720', '1080', '2160', 'best')
+_QUALITY_ALIASES = {'4k': '2160', '2160p': '2160', 'uhd': '2160', '1080p': '1080', '720p': '720'}
+
+
+def normalize_trailer_quality(value) -> str:
+    """A stored trailer quality as one of TRAILER_QUALITIES; 1080 otherwise."""
+    quality = str(value or '').strip().lower()
+    quality = _QUALITY_ALIASES.get(quality, quality)
+    return quality if quality in TRAILER_QUALITIES else '1080'
+
+
+def _above_1080(cap: str = '') -> str:
+    """yt-dlp choices for a video stream taller than 1080p: H.264 when there
+    is one (Vimeo has 4K H.264), else VP9. YouTube has H.264 only up to
+    1080p; its 4K is VP9 or AV1. VP9 rather than AV1 because more Plex players
+    can decode it. yt-dlp names VP9 both "vp9" and "vp09.00.51.08".
+
+    SDR only: some 4K trailers also come in HDR10 (10-bit VP9), which yt-dlp
+    ranks first at the same size. It looks washed out on an SDR screen and
+    fewer players decode it. yt-dlp marks a stream without a dynamic range
+    as SDR."""
+    vp9 = "[vcodec~='^vp0?9']"
+    sdr = '[dynamic_range=SDR]'
+    return '/'.join([
+        f'bestvideo[vcodec^=avc1][height>1080]{sdr}{cap}+bestaudio[acodec^=mp4a]',
+        f'bestvideo{vp9}[height>1080]{sdr}{cap}+bestaudio[acodec^=mp4a]',
+        f'bestvideo{vp9}[height>1080]{sdr}{cap}+bestaudio',
+    ])
+
+
 class TrailerDownloader:
     """Handles downloading trailers using yt-dlp with TMDB source discovery and browser cookie support"""
     
@@ -873,7 +906,7 @@ class TrailerDownloader:
         # Default storage path (for backward compatibility)
         self.storage_path = self.base_storage_path
         
-        self.quality = quality
+        self.quality = normalize_trailer_quality(quality)
         self.max_duration = max_duration  # Max trailer duration in seconds (0 = no limit)
         # NeX-Up > Settings > Trailer language, and what to do without one.
         self.language = trailer_language.normalize_language(language)
@@ -890,11 +923,16 @@ class TrailerDownloader:
         # the H.264 dynamic/category prerolls play. Each entry then falls back to
         # the old codec-agnostic selection so a video that only offers VP9/AV1
         # still downloads (it just may not direct-play on every client).
+        #
+        # 4K and Best available first take a stream above 1080p (_above_1080):
+        # on YouTube that is VP9, since its H.264 stops at 1080p, so an H.264
+        # preference alone always ended at 1080p (issue #59). A video with
+        # nothing above 1080p still comes as H.264.
         self.quality_formats = {
             '720':  'bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best/bestvideo+bestaudio/b',
             '1080': 'bestvideo[vcodec^=avc1][height<=1080]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best/bestvideo+bestaudio/b',
-            '4k':   'bestvideo[vcodec^=avc1][height<=2160]+bestaudio[acodec^=mp4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best/bestvideo+bestaudio/b',
-            'best': 'bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo+bestaudio/best/b'
+            '2160': _above_1080('[height<=2160]') + '/bestvideo[vcodec^=avc1][height<=2160]+bestaudio[acodec^=mp4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best/bestvideo+bestaudio/b',
+            'best': _above_1080() + '/bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo+bestaudio/best/b'
         }
         
         # Detect available browser for cookies
@@ -952,7 +990,7 @@ class TrailerDownloader:
     
     def get_format_string(self) -> str:
         """Get yt-dlp format string based on quality setting"""
-        return self.quality_formats.get(self.quality, self.quality_formats['1080'])
+        return self.quality_formats[self.quality]
     
     def sanitize_filename(self, title: str) -> str:
         """Create a safe filename from movie title"""

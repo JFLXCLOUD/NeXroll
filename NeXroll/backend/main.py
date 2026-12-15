@@ -73,6 +73,7 @@ from backend.scheduler import (
 )
 from backend.sequence_conditions import block_to_play, describe_condition
 from backend import trailer_language
+from backend.radarr_connector import normalize_trailer_quality
 from backend import radarr_servers
 from backend import sonarr_servers
 from backend import available_now
@@ -20337,7 +20338,8 @@ def get_nexup_settings(user: models.User = Depends(require_auth), db: Session = 
             _nexup_storage_path and _mapping_status["is_docker"]
             and not _mapping_status["under_prerolls_dir"] and not _mapping_status["covered_by_mapping"]
         ),
-        "quality": getattr(setting, 'nexup_quality', '1080'),
+        # '4k' from installs before 2.2.0 reads as the page's '2160' (issue #59).
+        "quality": normalize_trailer_quality(getattr(setting, 'nexup_quality', '1080')),
         "days_ahead": getattr(setting, 'nexup_days_ahead', 90),
         "max_trailers": getattr(setting, 'nexup_max_trailers', 10),
         "max_storage_gb": getattr(setting, 'nexup_max_storage_gb', 5.0),
@@ -20576,7 +20578,7 @@ def update_nexup_settings(
         # Store the TV category ID in settings
         setting.nexup_tv_category_id = nexup_tv_category.id
     if quality is not None:
-        setting.nexup_quality = quality
+        setting.nexup_quality = normalize_trailer_quality(quality)
     if days_ahead is not None:
         setting.nexup_days_ahead = days_ahead
     if max_trailers is not None:

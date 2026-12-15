@@ -357,7 +357,7 @@ class Setting(Base):
     # and Emby (NeXroll picks them; the plugin plays exactly what it is sent).
     # NULL means the default of 1, matching Plex's random mode.
     plugin_random_count = Column(Integer, nullable=True)
-    nexup_quality = Column(String, default='1080')  # Trailer quality: '720', '1080', '4k', 'best'
+    nexup_quality = Column(String, default='1080')  # Trailer quality: '720', '1080', '2160' (4K; '4k' before 2.2.0), 'best'
     nexup_days_ahead = Column(Integer, default=90)  # How many days ahead to look for upcoming movies
     nexup_max_trailers = Column(Integer, default=10)  # Maximum number of trailers to keep
     nexup_max_storage_gb = Column(Float, default=5.0)  # Maximum storage space for trailers
