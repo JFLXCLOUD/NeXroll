@@ -72,7 +72,7 @@ Go to the **Settings** tab to configure:
 | **Max Trailers** | How many trailers to keep, counted separately for movies and TV. A sync stops downloading at the limit; nothing is deleted to make room | 10-20 |
 | **Storage limit** | Under **Trailer storage**. Syncs stop downloading once movie and TV trailers use this much space; Library Trailers have their own limit | 5 GB |
 | **Max Trailer Duration** | Sync skips trailers longer than this. Most trailers run 2 to 3 minutes, so 1.5 minutes skips nearly all of them. The download button on the Upcoming tab ignores this limit | 3 minutes or No limit |
-| **Quality** | Download quality (720p, 1080p, 4K) | 1080p |
+| **Quality** | Download quality: 720p, 1080p, 4K or Best available. Up to 1080p trailers are H.264. Above 1080p YouTube only has VP9 video, so **4K** and **Best available** download VP9 when a trailer has a larger version; some Plex players can't play VP9 as a preroll, and the files are about four times larger. See [Quality Settings](#quality-settings) | 1080p |
 | **Trailer language** | Download movie trailers in this language when TMDB has one: French, German, Spanish, Italian, Portuguese, Dutch and others, with regional versions such as French (Canada) and Spanish (Latin America). Applies to NeX-Up and Library Trailers; TV trailers stay English. See [Trailer languages](#trailer-languages) | English |
 | **When there is none in that language** | Shown for languages other than English. **Use the English trailer**, or **Skip the movie for now** (checked again on every sync) | Use the English trailer |
 | **Auto-Cleanup** | Remove trailers after content releases and lands in your library | Enabled |
@@ -671,7 +671,7 @@ A trailer downloaded again while its old file is still on disk, such as a replac
 
 | Setting | What it controls |
 |---------|------------------|
-| **Quality** | Maximum resolution to fetch |
+| **Quality** | Maximum resolution to fetch. 4K and Best available fetch VP9 above 1080p (see [Quality Settings](#quality-settings)) |
 | **Days ahead** | How far into the future to look for releases |
 | **Max trailers** | How many movie trailers, and how many TV trailers, a sync downloads up to. Lowering it stops new downloads; nothing is removed |
 | **Max trailer duration** | Sync skips longer trailers; the Upcoming tab's download button ignores it |
@@ -885,9 +885,12 @@ If the **Download** button on the Upcoming tab works but sync skips the same tra
 - Too many trailers = long wait before your movie
 
 ### Quality Settings
-- **1080p** is ideal for most setups
+- **1080p** is ideal for most setups. Trailers are H.264, which every player can play as a preroll
 - **720p** if bandwidth is a concern
-- **4K** only if your network supports it
+- **4K** only if your network and players support it. YouTube has no H.264 above 1080p, so a 4K trailer is VP9 video. When a trailer also comes in HDR, NeXroll takes the SDR version, which looks right on every screen. A player that can't play VP9 may skip the trailer, so play one 4K trailer on each of your players before relying on it. A 4K trailer takes about four times the space of a 1080p one, so you may want a larger **Storage limit**
+- **Best available** works like 4K without the 2160p cap
+- A trailer with no version larger than 1080p downloads as H.264 at any setting. Many older movies' trailers on YouTube only exist at 480p, and those stay 480p
+- In 2.6.0 and earlier, 4K and Best available still downloaded 1080p
 
 ### Storage Management
 - Set reasonable **Max Trailers** limit (10-20)
